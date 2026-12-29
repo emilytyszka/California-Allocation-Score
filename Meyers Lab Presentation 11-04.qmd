@@ -709,7 +709,7 @@ alloc_plot <- allocation_county_plot(alloscores_data=all_alloscores_data90, scor
 
 ```
 
-![](Meyers Lab Presentation/images/Allocation Plot.png)
+![](Meyers%20Lab%20Presentation/images/Allocation%20Plot.png)
 
 ------------------------------------------------------------------------
 

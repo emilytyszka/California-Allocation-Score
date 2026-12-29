@@ -1,9 +1,7 @@
 ---
-title: "Allocation Score Manuscript"
-subtitle: "Draft 2"
+title: "Evaluating County-Level COVID-19 Case Forecasts in the California Omicron Wave via the Allocation Score"
 author:
-  - name: Emily E. Tyszka, MPH (etyszka@umass.edu)
-  - name: "UMass SPHHS: Department of Biostatistics & Epidemiology"
+  - name: Emily E. Tyszka, Tomás M. Leon, Lauren A. White, Nicholas G. Reich
 date: last-modified
 format:
   pdf:
@@ -16,6 +14,7 @@ format:
         \newcommand{\blandscape}{\begin{landscape}}
         \newcommand{\elandscape}{\end{landscape}}
 bibliography: references.bib
+link-citations: true
 ---
 
 ```{r setup, include=FALSE, message=FALSE}
@@ -33,6 +32,8 @@ library(ggbump)
 library(paletteer)
 library(ggpmisc)
 library(patchwork)
+library(tidyr)
+library(glue)
 library(tidyverse)
 
 ### Score computation
@@ -54,7 +55,7 @@ options(digits=4, scipen = 999)
 
 # Abstract
 
-In the development and assessment of infectious disease forecasts, modelers stand to benefit from evaluation measures that express a forecast's success in settings of public health consequence. The integrated allocation score (IAS) is a scoring rule that measures the units of unaddressed resource need in an idealized hypothetical scenario where a forecast directly informs allocation decisions. COVID-19 weekly incident case forecasts for 57 counties in California were compiled from the COVID-19 Forecast Hub and assessed by IAS over 13 weeks of the COVID-19 omicron wave at the 1- and 3-week horizons, using resource constraints informed by ground truth case counts. At each target date, an epidemiologically-naive resource allocation based on county populations was scored as a benchmark comparison, as well as an allocation based on the most recent case counts. Model rankings by IAS were found to align broadly with rankings by mean weighted interval score (MWIS), a commonly used scoring rule for probabilistic forecasts. Comparison of model IAS values to the control, however, found that forecast-informed allocations frequently failed to outperform the population-based allocation, particularly at the highest-burden weeks in the epidemic, suggesting that multi-week ahead case forecasts during the largest COVID-19 surge were not up to the task of informing resource allocation decision-making. This work underscores the importance of exploring whether model optimization targeted for specific metrics could improve forecast accuracy for specific decision-making. It also highlights the need for additional decision-specific metrics to be identified and developed to improve the utility of forecasts in public health practice.
+In the development and assessment of infectious disease forecasts, public health users stand to benefit from evaluation measures that express a forecast's success in settings of public health consequence. The allocation score (AS) and integrated allocation score (IAS) are scoring rules that measure unaddressed resource need in a hypothetical scenario in which a forecast directly informs resource allocation decisions for a constrained resource. COVID-19 weekly incident case forecasts at the 1- and 3-week horizons were compiled for 57 counties in California from the COVID-19 Forecast Hub. The forecasts were assessed by AS and IAS over 13 weeks of the Omicron wave, using resource constraints informed by ground truth case counts. At each target date, two benchmark comparisons were scored: an epidemiologically naive resource allocation based on county census populations and an allocation based on the most recent case counts. Comparisons of model IAS and AS values to the benchmarks found that forecast-informed allocations frequently failed to outperform the population-based allocation, particularly at the longer horizon and at the highest-burden weeks in the epidemic, suggesting that multi-week ahead case forecasts during the largest COVID-19 surge would not have added value to resource allocation decisions-making above these baselines. Model rankings by IAS and AS were found to align broadly with each other, and with rankings by mean weighted interval score (MWIS), a commonly used scoring rule for probabilistic forecasts, though some models showed very different rankings between the allocation scores and MWIS. This work underscores the importance of exploring whether model optimization targeted for specific metrics could improve forecast accuracy for specific decision-making. It also highlights the need for additional decision-specific metrics to be identified and developed to improve the utility of forecasts in public health practice.
 
 # Introduction
 
@@ -86,6 +87,11 @@ all_alloscores_data <- all_alloscores_data %>% merge(resource_constraints, by = 
     components < 0 ~  0,                       # neg values (undershoots) to absolute value 
     components >= 0 ~ abs(`components`)))      # and pos values (overshoots) to 0.
                          
+
+# Rename COVIDhub-4_week_ensemble to COVIDhub-ensemble
+all_alloscores_data$model <- as.factor(all_alloscores_data$model)
+levels(all_alloscores_data$model)[levels(all_alloscores_data$model)=='COVIDhub-4_week_ensemble'] <- 'COVIDhub-ensemble'
+all_alloscores_data$model <- as.character(all_alloscores_data$model)
 
 # Calculate 90% AS
 ### 90% alloscore = 0.90 constraint
@@ -130,6 +136,10 @@ score_data_summaries3 <- score_data3wk %>%
   ungroup() %>%
   complete(model, target_end_date) %>% mutate(horizon = 3)
 score_data_summaries <- rbind(score_data_summaries1, score_data_summaries3) %>% select(-nmodels)
+# Rename COVIDhub-4_week_ensemble to COVIDhub-ensemble
+score_data_summaries$model <- as.factor(score_data_summaries$model)
+levels(score_data_summaries$model)[levels(score_data_summaries$model)=='COVIDhub-4_week_ensemble'] <- 'COVIDhub-ensemble'
+score_data_summaries$model <- as.character(score_data_summaries$model)
 
 # IAS and Weighted IAS
 ### Weights
@@ -169,37 +179,134 @@ all_scores <- left_join(all_alloscores, score_data_summaries,
                       by=c("model", "target_end_date", "horizon")) 
 all_scores <- left_join(all_scores, all_ias,
                       by=c("model", "target_end_date", "horizon")) 
+
 ```
 
-## Forecast Use in Decision-Making and Need for Use-Aware Evaluation Metrics
+## Forecast Evaluation Metrics and the Need for Use-Aware Evaluation
 
-In recent years, infectious disease forecasting has been used increasingly in public health surveillance and outbreak response. Accurate, timely forecasts of infectious disease indicators provide state, tribal, local, and territorial (STLT) public health practitioners with advance notice of local and national trends, enabling for rapid response to disease burden spikes, both through pharmaceutical and nonpharmaceutical interventions and through public information-sharing. Well-performing forecasts have the potential to contribute substantially to existing arsenals of public health tools, increasing the effectiveness of agencies' health-promotion efforts. Most notably, infectious disease forecasts came into widespread usage during the COVID-19 pandemic, through projects such as the COVID-19 Forecast Hub[@home-c]. Additional large scale examples of forecast adoption include CDC FluSight[@cdc2026] and the Dengue Forecasting Project[@johansson2019], in which forecasts submitted by modeling groups were compiled, assessed, and used to inform both local and national public health policy. Modeling groups themselves recommend use of their forecasts for a range of objectives, including public communications, advance notice of spikes for hospitals and health departments, and to aid decisions around the allocation of medical resources and staffing.[@lutz2019] Indeed, a recent review of COVID-19 forecast usage found that, during the COVID-19 pandemic, jurisdictions applied these forecasts to uses such as understanding transmission dynamics, directing planning, and guiding resource management and allocation. [@rao2025]
+In recent years, infectious disease forecasting has been used increasingly in public health surveillance and outbreak response. Accurate, timely forecasts of infectious disease indicators aim to provide state, tribal, local, and territorial (STLT) and federal public health practitioners with advance notice of local and national trends, enabling for rapid response to disease burden spikes, both through pharmaceutical and nonpharmaceutical interventions and through public information-sharing. Well-performing forecasts have the potential to contribute substantially to existing arsenals of public health tools, increasing the effectiveness of agencies' health-promotion efforts.[@lutz2019] Most notably, infectious disease forecasts came into widespread usage during the COVID-19 pandemic, through projects such as the COVID-19 Forecast Hub[@cramer2022b] and the European COVID-19 Forecast Hub [@sherratt2023]. Additional large scale examples of forecast adoption include CDC FluSight[@cdc2026], the ECDC RespiCast [@gozzi2026a], the Bundibugyo Disease Modeling Hub [@surveill2026], and the Dengue Forecasting Project[@johansson2019], in which forecasts submitted by modeling groups were compiled, assessed, and used to inform both local and national public health policy. Modeling groups themselves recommend use of their forecasts for a range of objectives, including public communications, advance notice of spikes for hospitals and health departments, and to aid decisions around the allocation of medical resources and staffing.[@lutz2019] Indeed, a recent review of COVID-19 forecast usage found that, during the COVID-19 pandemic, jurisdictions applied these forecasts to uses such as understanding transmission dynamics, directing planning, and guiding resource management and allocation.[@rao2025]
 
-However, as jurisdictions increasingly adopt these tools, a number of issues remain, and of these, the potential for misalignment between what the models are good at predicting and the priorities of STLT practitioners is of particular relevance.\[[**CITE**]{.underline}\] Misalignment risks the development of models that fail to answer relevant public health questions, or that prove unsuitable for use in high-stakes policy decision-making due to incorrectly defined forecasting targets, unreliable predictions, or lack of interpretability.[@metcalf2015] In the case of forecasting for situational awareness, current forecasts are largely thought to capture the key features needed to understand and track epidemic trends. In contrast, these forecasts are less successful when judged for their ability to predict inflection points/peaks in epidemics or guide resource distribution across locations. For forecast implementation to be supportive in decision-making contexts, it is therefore necessary that models be created, evaluated, and adopted with both the public health need and the priorities of the acting public health agency in mind.
+However, as jurisdictions increasingly adopt these tools, a number of issues remain, and of these, the potential for misalignment between what the models excel at predicting and the priorities of STLT practitioners is of particular relevance. Misalignment risks the development of models that fail to answer relevant public health questions, or that prove unsuitable for use in high-stakes policy decision-making due to incorrectly defined forecasting targets, unreliable predictions, or lack of interpretability.[@metcalf2015; @doms2018] In the case of forecasting for situational awareness, current forecasts are largely thought to capture the key features needed to understand and track epidemic trends. However, these forecasts are less successful when judged for their ability to predict inflection points/peaks in epidemics or to guide resource distribution across locations, which may be of interest to practitioners as they interpret forecasts.[@mills]For forecast implementation to be supportive in decision-making contexts, it is therefore necessary that models be created, evaluated, and adopted with both the public health need and the priorities of the acting public health agency in mind.
 
-Forecast evaluation metrics that align closely with public health goals are a vital part of this alignment. In order to ensure that models perform well in practice, forecast scoring metrics are used to evaluate and rank forecasts, based on comparisons between predicted outcomes and ground truth results. The scoring metrics are typically calculated at multiple timepoints or time horizons and then averaged to ensure reliable assessments and comparisons between competing models. A range of scoring metrics exist to conduct these evaluations, each with differing assumptions and objects of measurement.[@bjerregård2021] Any definition of a "best" forecast is dependent upon which qualities the metric values most – this may include the closeness of point estimates to the ground truth, the width of prediction intervals, or the correct relative ranking of predicted values across a group of targets.\[[**CITE CITE CITE**]{.underline}\] For this reason, forecast evaluation should include metrics that approximate user priorities, so that the best-scoring models in the testing phase are indeed those the most suited to the forecasting use of interest. **\[This is a super important point, and I wonder if we could dwell on it here for a little longer. Like, how do current metrics value different forecast features? Maybe give a few specific examples of metrics and what they value? (This would sort of be a more specific version of the post-em-dash phrase in the first sentence.)\]**
+Forecast evaluation metrics that align closely with public health goals are a vital part of this alignment. In order to ensure that models perform well in practice, forecast scoring metrics are used to evaluate and rank forecasts, based on comparisons between predicted outcomes and ground truth results. The scoring metrics are typically calculated at multiple timepoints or time horizons and then averaged to ensure reliable assessments and comparisons between competing models. A range of scoring metrics exist to conduct these evaluations, each with differing assumptions and objects of measurement.[@bjerregård2021]
 
-In this case study, we present an example of the application of the integrated allocation score (IAS), an evaluation metric that scores infectious disease forecasts based on effective resource allocation across multiple forecast targets, in the context of the COVID-19 omicron wave in California. We hope that this study can serve as an example of IAS's usage in a highly uncertain public health context, and reveal its qualities through contrast with other scoring methods.
+Any definition of a "best" forecast is dependent upon which qualities the metric captures – this may include the closeness of point estimates to the ground truth, the width of prediction intervals, the correct relative ranking of predicted values across a group of targets, or other criteria. For example, the weighted interval score (WIS) contains terms measuring both how frequently a forecast's prediction intervals contain the ground truth and the width of intervals, meaning that the "best" forecast for the metric is one that is both well calibrated to its target and has narrow, sharp prediction intervals.[@bracher2021] In contrast, coverage exclusively measures how frequently the prediction intervals contain the ground truth, without penalizing interval width, and so the "best" forecast may be one expressing a large amount of uncertainty in its predictions. Other measures utilized in forecast scoring, such as mean absolute error [@johansson2016] and root mean squared error [@papastefanopoulos2020], may not incorporate prediction intervals into their calculations at all, scoring the accuracy of point estimates exclusively. Forecast evaluation measures have also been proposed to assess how well predictions capture specific epidemic features such as inflection points and disease activity levels, although this remains an area of developing research.[@mills] For this reason, the critical evaluation of forecast performance should include metrics that approximate user priorities, so that the best-scoring models in the testing phase are indeed those the most suited to the forecasting use of interest.[@gerding2024]
+
+In this case study, we present an example of the application of the integrated allocation score (IAS), an evaluation metric that scores infectious disease forecasts based on effective resource allocation across multiple forecast targets, in the context of the COVID-19 omicron wave in California. This study serves as an example of IAS's usage in a highly uncertain public health context, and reveal its qualities through contrast with other scoring methods.
 
 ## Allocation Score and Integrated Allocation Score
 
-High accuracy and precision in forecasts of individual targets (e.g., case counts for a single county) may not necessarily translate to optimal decision-making in dynamic scenarios with multiple allocation targets (e.g., all the counties in a state). The distribution of resources under constraint is a high priority for public health policy-makers and decision-makers in epidemic contexts, such as in scenarios of personal protective equipment (PPE), vaccine, or ventilator distribution\[[**CITE**]{.underline}\]. The allocation score (AS), introduced by Gerding et al.[@gerding2024], scores forecasts on their success in allocating limited resources across multiple locations.
+High accuracy and precision in forecasts of individual targets (e.g., case counts for a single county) may not necessarily translate to optimal decision-making in dynamic scenarios with multiple allocation targets (e.g., all counties in a state). The distribution of resources under constraint is a high priority for public health policy-makers and decision-makers in epidemic contexts, such as in scenarios of personal protective equipment (PPE), vaccine, testing, or ventilator distribution.[@persad2023; @araz2012; @huang; @pasco] The allocation score (AS), introduced by Gerding *et al.*[@gerding2024], scores forecasts on their success in allocating limited resources across multiple locations.
 
-For a given target date, this method interprets a forecast's predictions as location-specific estimates of resource need and uses these predictions to guide the allocation of a fixed quantity of resource. The forecast is then scored by comparing this forecast-informed distribution scheme to an "oracle distribution" produced from the the ground truth (ie. the true resource need). For both the oracle-known need and the forecasted need, the total resource underallocation across all locations is tallied, and the overall difference across all locations between the resource underallocation of the oracle distribution (considered to be unavoidable) and that of the forecast-informed distribution is the allocation score. Lower scores reflect less avoidable underallocation of resources by the forecast and therefore better predictions. This aligns with other commonly used forecast scoring metrics, such as WIS, in that a lower score is indicative of better performance.[@bracher2021]
+For a given date for which a prediction is made, this method uses a forecast's predictions for a set of locations to guide the allocation of a fixed quantity of resource across the locations. Vitally, forecast predictions are assumed to serve as proxies for resource need at each location and the resources being distributed are kept abstract, but assumed to be apportionable. For example, a forecast of incident hospitalizations may be reasonably assumed to predict hospitalization-associated needs, such as ventilators, PPE, or staffing, and these resources are be distributed freely by a central decision-maker based on the forecast predictions. In the allocation scoring framework, a forecast-informed allocation of resources therefore follows from the set of predictions for the locations of interest and the resource constraint.
 
-To address uncertainty with regards to resource constraints, the integrated allocation score (IAS) is preferred over AS alone. IAS is determined by calculating AS across a series of possible resource constraints and producing an average, which has the option of being weighted based on the perceived probabilities of the possible resource constraints, or weighted equally across all plausible values.
+The forecast is then scored by comparing this forecast-informed distribution scheme to an "oracle distribution" produced from the the ground truth (i.e., the true resource need). For both the oracle-known need and the forecasted need, the total resource underallocation across all locations is tallied. Next, the overall difference across all locations between the resource underallocation of the oracle distribution (considered to be unavoidable) and that of the forecast-informed distribution is the allocation score. Lower scores reflect less avoidable underallocation of resources by the forecast and therefore more efficient allocations based on the predictions. This aligns with other commonly used forecast scoring metrics, such as WIS, in that a lower score is indicative of better performance.[@bracher2021]
 
-In utilizing IAS, it is important to be aware of a few important attributes and their impacts on the score. First, it should be noted that the AS and IAS methods measure underallocation, not overallocation, in the distribution of resources to the locations, meaning that they do not penalize resource waste. Second, the measurement of total underallocation as sum of all targets means that locations with larger populations and/or resource needs will contribute more to the score than smaller ones, an assumption that is valid in field situations, but potentially disadvantages forecasts with strong performance in smaller locations. Furthermore, by measuring resources on the absolute scale, the scores do not evaluate misallocated resources as a percentage of a location's true need, meaning that the unit counts of underallocations have the same impact the score, regardless of how large they are relative to the true resource need. Third, the raw calculation of AS does not account for the predictive distribution of the forecasts being evaluated (see [Methods]), and so sharper predictions are not directly rewarded, though predictive distributions that are both sharp and close to the ground truth can be expected to yield better scores in practice. Finally, in this scheme, the correct prediction of absolute values is secondary to the capture of relative ranking, meaning that a forecast which predicts every location as having exactly double the ground truth need would score better on the AS than one where all but a one location was predicted perfectly.[@gerding2024]
+To address uncertainty with regards to resource constraints, the integrated allocation score (IAS) might be preferred over AS alone. IAS is determined by calculating AS across a series of plausible resource constraints and producing an average, which has the option of being weighted based on the perceived probabilities of the possible resource constraints, or weighted equally across values (mean).
 
-## Example: Allocation Score of the 1-week COVIDhub-baseline forecast for January 1st, 2022
+In utilizing IAS, it is important to be aware of a few important attributes and their impacts on the score. First, it should be noted that the AS and IAS methods, as implemented here, measure underallocation, not overallocation, in the distribution of resources to the locations, meaning that they do not directly penalize resource waste. Second, the measurement of total underallocation as a sum of all targets means that locations with larger populations and/or resource needs will contribute more to the score than smaller ones, an assumption that is justified in field situations, but potentially disadvantages forecasts with more accurate performance in smaller locations. Furthermore, by measuring resources on the absolute scale, the scores do not evaluate misallocated resources as a percentage of a location's true need, meaning that the unit counts of underallocations have the same impact on the score, regardless of how large they are relative to the true resource need. Finally, in this scheme, the correct prediction of absolute values is secondary to the capture of relative rankings, meaning that a forecast which predicts every location as having exactly double the ground truth need would score better on the AS than one where all but one location was predicted perfectly.[@gerding2024]
 
-As a illustrative example, we will visualize the calculation of an allocation score for a baseline model that makes flatline predictions based on the most recently observed count data. For the purpose of scoring, predictions of COVID-19 incident cases are used here as proxies for resource need and the resource is kept abstract, but assumed to be apportionable. For this example, we set a resource constraint equal to 90% of the total incident cases for the date of interest: for the week ending 01/01/2022, a total of 131,492 cases were reported, and so the resource constraint for this target date is set at 118,343 units of resource, 90% of this. These resources are distributed based on the county-level incident case predictions of the COVIDhub-baseline forecast for this target date and horizon. (See [Methods] for more details on the distribution of resources from a forecast in quantile format.) In Figure 1, we see a breakdown of this resource allocation, in which red shading indicates underallocation to a location, blue shading indicates overallocation, and purple shading indicates addressed need.
+## Example: Allocation Score of the 1-week COVID-19 Forecast Hub ensemble forecast for January 1st, 2022
 
-```{r echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.align = 'center', fig.cap= "Visualization of an allocation score at for a model of flatline predictions based on recently observed count data, predicting case counts in California counties (with the exception of Los Angeles) for January 1st, 2022 at the 1 week horizon. The forecast predictions are used to inform the allocation of an abstract resource, set at a contraint of 90% of the ground truth case count for the date of interest. This is compared to an 'oracle' allocation informed by ground truth case counts. In the stacked bar charts, red shading indicates underallocation to a location, blue shading indicates overallocation, and purple shading indicates addressed need. When summed, avoidable underallocation (i.e. underallocation that is not inevitable due to lower-than-needed resources) is found to be 4,175 units."}
+As an illustrative example, we will visualize the calculation of an allocation score for the COVIDhub-ensemble forecast, an ensemble of COVID-19 Forecast Hub submissions computed as an equally-weighted median of submissions at each location, date, and horizon [@ray2020; @cramer2022a]. In this example, we use a resource constraint equal to 90% of the total incident cases for the date of interest: for the week ending 2022-01-01, a total of 131,492 cases were reported, and so the resource constraint for this target date is set at 118,343 units of resource, 90% of this. These resources are distributed based on the county-level incident case predictions of the COVIDhub-ensemble forecast for this target date and horizon. (Figure 1A. See [Methods] for more details on the distribution of resources from a forecast in quantile format.)
 
-targetdateofinterest <- "2022-01-01"
-horizonofinterest <- "1"
-modelofinterest <- "COVIDhub-baseline"
+```{r include=FALSE}
+
+# PLOT A: FORECASTS ON EPI CURVE
+
+## Grab Example Forecasts
+reqd_locs <- hub_locations |>
+  dplyr::filter(geo_type == "county" & (abbreviation %in% c("CA"))) |>
+  dplyr::pull(fips)
+
+fdat1 <- load_forecasts(
+  models = "COVIDhub-4_week_ensemble",
+  dates = "2021-12-30",
+  source = "zoltar",
+  date_window_size = 6,
+  locations = reqd_locs,
+  types = c("quantile", "point"),
+  verbose = FALSE,
+  targets = paste(1, "wk ahead inc case")
+) |>  align_forecasts()
+
+fdat1$full_location_name <-
+  factor(fdat1$full_location_name, 
+         levels = c("San Diego County, CA", "Orange County, CA", 
+                    "Stanislaus County, CA", "Kern County, CA"))
+fdat1 <- fdat1 %>% 
+  filter(full_location_name != "NA")
+
+truthdat1 <- load_truth(
+  truth_source = "JHU",
+  locations = reqd_locs,
+  target_variable = "inc case") %>% 
+  filter(target_end_date > as.Date("2021-11-29")) %>% 
+  filter(target_end_date < as.Date("2022-03-26")) 
+truthdat1$full_location_name <-
+  factor(truthdat1$full_location_name, 
+         levels = c("San Diego County, CA", "Orange County, CA", 
+                    "Stanislaus County, CA", "Kern County, CA"))
+truthdat1 <- truthdat1 %>% 
+  filter(full_location_name != "NA")
+truthdat2 <- truthdat1 %>% 
+  filter(target_end_date < as.Date("2022-01-01"))
+
+fdat1 <- fdat1 %>% 
+  filter(target_end_date == as.Date("2022-01-01")) %>% 
+  drop_na(quantile)
+fdat1_wide <- fdat1 %>% pivot_wider(names_from = quantile, values_from = value)
+
+fdat_alloc <- all_alloscores_data %>% 
+  filter(full_location_name %in% c(c("San Diego County, CA", "Orange County, CA", 
+                                     "Stanislaus County, CA", "Kern County, CA"))) %>%
+  filter(model == "COVIDhub-ensemble") %>% filter(horizon == "1") %>% 
+  filter(target_end_date == as.Date("2022-01-01")) %>%
+  filter(K > 118340 & K < 118345) %>% select(target_end_date, full_location_name, x, K)
+
+fdat_alloc$full_location_name <-
+  factor(fdat_alloc$full_location_name, 
+         levels = c("San Diego County, CA", "Orange County, CA", 
+                    "Stanislaus County, CA", "Kern County, CA"))
+fdat_alloc <- fdat_alloc %>% 
+  filter(full_location_name != "NA")
+
+
+forecast_plot <- ggplot(data = truthdat1) +
+  geom_line(mapping = aes(x = target_end_date, y = value), color = "grey") + # truth data
+  geom_vline(xintercept=as.Date("2021-12-29"), linetype = "dashed") +
+  geom_line(data = truthdat2, mapping = aes(x = target_end_date, 
+                                            y = value)) + # observed at time of forecast
+  geom_point(data = truthdat2, aes(x = target_end_date, y = value)) +
+  facet_wrap(~full_location_name, scales = "free", nrow=2) + 
+  geom_segment(data = fdat1_wide, mapping = aes(x = as.Date("2021-12-30"),
+                                                xend = as.Date("2022-01-03"), y = `0.5`, yend = `0.5`), linewidth = 0.5) + 
+  geom_rect(data = fdat1_wide, mapping = aes(
+    xmin = as.Date("2021-12-30"),
+    xmax = as.Date("2022-01-03"),
+    ymin = `0.025`,
+    ymax = `0.975`),
+    fill = "steelblue3",
+    alpha = 0.4) +
+  geom_rect(data = fdat1_wide, mapping = aes(
+    xmin = as.Date("2021-12-30"),
+    xmax = as.Date("2022-01-03"),
+    ymin = `0.1`,
+    ymax = `0.9`),
+    fill = "steelblue3",
+    alpha = 0.4) +
+  geom_rect(data = fdat1_wide, mapping = aes(
+    xmin = as.Date("2021-12-30"),
+    xmax = as.Date("2022-01-03"),
+    ymin = `0.25`,
+    ymax = `0.75`),
+    fill = "steelblue3",
+    alpha = 0.4) + 
+  geom_point(data = fdat_alloc, mapping = aes(x = target_end_date, y = `x`), shape=3) +
+  labs(x = "MMWR Week End Date", y = "Incident Case Count") + theme(axis.title=element_text(size=10))
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.height=7, fig.align = 'center', fig.cap= "Visualization of an allocation score for the COVIDhub-ensemble forecast, predicting case counts in California counties (with the exception of Los Angeles) for January 1st, 2022 at the 1 week horizon. (A) Select forecast predictions for San Diego, Orange, Stanislaus, and Kern Counties are shown in quantile format (blue, multiple shadings) over the epidemic curve (grey) with counts at the time of forecasting (black). Given a resouce constraint (here the 90% constraint for the date of interest), the allocation scoring algorithm solves for a probability level (black crosses) that approximates the total resource constraint when summed in parallel across all counties. The other county-level forecasts used in the allocation determination are not shown. (B) Stacked bar chart of under-/overallocation based on the forecast-informed resource allocation for all counties, with the selected counties bolded. Red shading indicates underallocation to a location, blue shading indicates overallocation, and purple shading indicates addressed need. The allocation score (i.e. underallocation that is not inevitable due to lower-than-needed resources) is found to be 7,603 units by subtracting the total underallocation across all counties to the underallocation from the oracle allocation (not shown)."}
 
 allocation_county_plot <- function(
     alloscores_data,
@@ -251,63 +358,81 @@ as_variable <- as_variable %>%
   mutate(model = fct_reorder(model, .x = alloscore)) %>%
   dplyr::filter(model == modelofinterest) 
 
-alloc_plot <- ggplot(multiloc_dat, aes(x=county, y=value, fill=name)) +
+counties_of_interest <- "San Diego County, CA|Orange County, CA|Stanislaus County, CA|Kern County, CA"
+
+ordered_levels2 <- truth_data %>%
+  dplyr::filter(target_end_date == targetdateofinterest, location_name != "California") %>%
+  select(full_location_name, abbreviation, value) %>%
+  mutate(BoldLabel = str_detect(full_location_name, counties_of_interest),
+         county2 = if_else(BoldLabel, glue("<b>{full_location_name}</b>"), 
+                           glue("{full_location_name}"))) %>%
+  arrange(-value)
+
+multiloc_dat <- multiloc_dat %>%
+  mutate(BoldLabel = str_detect(county, counties_of_interest),
+         county2 = if_else(BoldLabel, glue("<b>{county}</b>"), glue("{county}")),
+         county2 = factor(county2, levels=ordered_levels2$county2)) %>%
+  arrange(county2)
+
+alloc_plot <- ggplot(multiloc_dat, aes(x=county2, y=value, fill=name)) +
   geom_col(position="stack", alpha=1) +
   scale_fill_manual(name=NULL, values = c("#fb6a4a", "#9ecae1", "#807dba")) +
-  theme(axis.text.x=element_text(angle=90,vjust=.5, hjust=1, size = 6), 
+  theme(axis.text.x = ggtext::element_markdown(angle=90, vjust=.5, hjust=1, size = 8),
         legend.position = "bottom", 
         legend.justification = c(1,1), legend.key.size = unit(0.45, "cm"), 
         legend.background = element_rect(fill = "transparent"), 
         legend.text = element_text(size=8)) +
-  ylab("Resource need /allocation") +
-  xlab(NULL) +  theme(strip.text.y = element_text(angle = 0, size=8)) + 
-  geom_text(data = as_variable, size=3, aes(x = 48, y = 15000, fill=NULL,
+  ylab("Resource need/allocation") +
+  xlab(NULL) + 
+  geom_text(data = as_variable, size=3.25, aes(x = 43, y = 15000, fill=NULL,
                                      label = paste("Allocation Score =",round(alloscore)),
                                      color = NULL)) +
   theme(plot.title = element_text(size=10.5), plot.subtitle = element_text(size=8),
-                                                                                                        axis.title=element_text(size=8))
+        axis.title=element_text(size=10))
                                                                                             
 return(alloc_plot)
 
 }
 
-allocation_county_plot(alloscores_data=all_alloscores_data90, scores_data = all_scores,
+allocation_counties <- allocation_county_plot(alloscores_data=all_alloscores_data90, scores_data = all_scores,
                        truth_data = truth_data, targetdateofinterest = "2022-01-01",
-                       horizonofinterest = "1", modelofinterest = "COVIDhub-baseline")
-allocation_county_plot(alloscores_data=all_alloscores_data90, scores_data = all_scores,
-                       truth_data = truth_data, targetdateofinterest = "2022-01-01",
-                       horizonofinterest = "1", modelofinterest = "COVIDhub-4_week_ensemble")
+                       horizonofinterest = "1", modelofinterest = "COVIDhub-ensemble")
+
+(forecast_plot / allocation_counties) + plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = "A") & 
+  theme(legend.position = "bottom", legend.text=element_text(size=8), legend.key.size = unit(0.5, 'cm'),
+        legend.key.width =  unit(0.25, 'cm'), legend.title = element_text(size=10)) 
 ```
 
-Overall underallocation is calculated by summing this red-shaded underallocation across all counties (17,324 units of resource). On a similar graph of the oracle distribution (not shown), the red shaded areas will represent unavoidable underallocation, as the oracle distribution is assumed to be ideal. Given a resource constraint of 90%, it follows that an oracle scheme will inevitably underallocate resources by 10%, and so unavoidable underallocation is known to be 10% of true need (13,149 units). Allocation score is then calculated as the difference between these two quantities (total underallocation minus unavoidable underallocation; 4,175) to estimate avoidable resource underallocation due to the forecast predictions.
+Overall underallocation is then calculated by summing underallocation across all counties, shaded red in Figure 1B (19,165 units of resource). On a similar graph of the oracle scheme (not shown), the red shaded areas will represent unavoidable underallocation, as the oracle scheme is ideal and sometimes the need will be greater than the resource supply. Given a resource constraint of 90%, it follows that an oracle scheme will inevitably underallocate resources by 10%, and so unavoidable underallocation is known to be 10% of true need (13,149 units). Next, for each location, the difference between these two quantities (total underallocation minus unavoidable underallocation) is determined to estimate avoidable resource underallocation due to the forecast prediction. The tally of avoidable underallocation across locations is the allocation score, calculated here to be 7,603.
 
-Notably, overallocation (shown in blue) is not directly counted by AS, but due to resources being finite, a forecast with a large amount of overallocation will inevitably have a worse allocation score, due to incorrectly distributed resources.
+Notably, overallocation (shown above in blue) is not directly counted by AS, but due to resources being finite, a forecast with a large amount of overallocation will have a worse allocation score when demand outstrips supply, due to incorrectly distributed resources.
 
-In the visualization above, marked overallocation of resources to San Bernandino, Stanislaus, and Kern Counties can be identified, as well as underallocation to San Diego County and the counties from Santa Clara County to San Mateo County on the graph. The use of the allocation score framework and its associated visualizations has the added benefit of facilitating such qualitative assessments and can therefore assist in identifying targets for which a forecast's predictions are weakest. Review of these results can help to identify data artifacts or other threats to forecast accuracy. \[**CA PEOPLE KNOW THE SOURCE OF THESE OVERPREDICTIONS? COULD POINT TO AS ILLUSTRATIVE**\]
+Using the allocation score framework and its associated visualizations, we may also conduct qualitative assessments of forecast data, which can assist in identifying forecasting targets for which predictions are weakest and thereby help to identify data artifacts or other threats to forecast accuracy. In the visualization above, marked overallocation of resources to Stanislaus and Kern Counties can be seen, as well as underallocation to San Diego County, Orange County and other large-population counties. Examination of the allocation score output (Figure 1A) reveals that, for this resource constraint and set of forecasts, the allocation scoring procedure selected predictions at a high level in the interpolated cumulative probability distributions of the forecasts submitted. These predictions concerned a time period where the wave was just beginning, albeit inconsistently across counties, and most forecasts predicted largely level trends, with increasingly wide prediction intervals. In counties that continued to see a level or mild trend, the selection of a point in the interpolated tail resulted in overallocation. Meanwhile, in counties that were seeing a dramatic increase in cases, the high quantile selection was nonetheless lower than the ground truth, due to the forecast itself still largely predicting a level trend.
 
-In practice, decision-makers may lack a definitive estimate of true resource availability. Furthermore, the calculation of AS from a single resource constraint may fail to capture resource distribution dynamics at higher or lower constraints. For this reason, the integrated allocation score is produced as an average of a range of possible resource constraints, which can be weighted based on perceived probability of each constraint. For this example, an unweighted mean (uniform weighting) of 41 allocation scores from 70-110% of true need (92,044-144,642 units of resource) were calculated to produce an IAS of 12,284. As with AS, lower scores of IAS are indicative of better performing forecasts, and so this score may be compared to those of other forecasts for the same target date to assess model performance.
+In practice, decision-makers may lack a definitive estimate of true resource availability. Furthermore, the calculation of AS from a single resource constraint may fail to capture resource distribution dynamics at higher or lower constraints. For this reason, the integrated allocation score (IAS) is produced as an average of a range of possible resource constraints, which can be weighted based on perceived probability of each constraint. For this example, an unweighted mean (uniform weighting) of 41 allocation scores from 70-110% of true need (92,044-144,642 units of resource) were calculated to produce an IAS of 6,812. As with AS, lower scores of IAS are indicative of better performing forecasts, and so this score may be compared to those of other forecasts for the same target date to assess model performance in the context of uncertain resource availability.
 
 # Methods
 
-In this case study, forecasts of county-level incident COVID-19 cases during the omicron wave were evaluated for the state of California using IAS and MWIS.
+In this case study, forecasts of county-level incident COVID-19 cases during the omicron wave were evaluated for the state of California using AS at a 90% resource constraint, IAS, and MWIS.
 
 ## Data Sources
 
-Forecast data were sourced from the COVID-19 Forecast Hub, a central repository of forecasts and predictions submitted by international research groups.[@data-c] Submissions are compiled in a standardized format for defined targets, locations, and time horizons, allowing for visualization, scoring, and analysis of forecasts. All forecast data are required to include predictions at 7 quantiles in the predictive distribution in order to be accepted to the Hub. [@covid19-]
+Forecast data were sourced from the COVID-19 Forecast Hub, a central repository of forecasts and predictions submitted by international research groups.[@cramer2022] Submissions are compiled in a standardized format for defined targets, locations, and time horizons, allowing for visualization, scoring, and analysis of forecasts. All forecast data were required to include predictions at 7 quantiles in the predictive distribution in order to be accepted to the Hub.
 
-Forecasts from the Hub's Zoltar repository \[[**CITE**]{.underline}\] were extracted for a total of 13 target dates covering the duration of the omicron wave (12/18/2021 to 03/12/2022; MMWR weeks 2021-50 to 2022-12), at both the 1 and 3 week horizons. Target of interest was the county-level weekly incident COVID-19 case counts for all California counties with the exception of Los Angeles County (n=57), which was excluded due to its large population size (meaning that statewide IAS performance was expected to be dominated by performance in the county) as well as due to the existence of significant resource lines from the federal government \[[**CITE**]{.underline}\]. Since most other counties in the state receive a majority of their resources from the State of California, Los Angeles County's allocation framework was deemed significantly different from the other counties as to justify its exclusion from the analysis. Through dropping this county, resource allocation could be conceived as coming from one centralized decision-maker, and COVID-19 case count could be used as a direct proxy for resource need.
+Forecasts from the Hub were extracted for a total of 13 target dates covering the duration of the omicron wave (2021-12-18 to 2022-03-12; MMWR weeks 2021-50 to 2022-12), at both the 1 and 3 week horizons. The target of interest was the county-level weekly incident COVID-19 case counts for all California counties with the exception of Los Angeles County (n=57), which was excluded for two reasons. First, its large population size meant that statewide IAS performance was expected to be dominated by performance in Los Angeles county. Second, upon consulting with our California Department of Public Health (CDPH) collaborators, it was explained that Los Angeles county receives a significant number of resources directly from the federal government, while most other counties in the state receive public health resources from the State of California government. As a result of these considerations, Los Angeles County's allocation framework was deemed different enough from the other counties as to justify that it be excluded from the analysis. Through dropping this county, resource allocation could be conceived as coming from one centralized decision-maker, such as CDPH, and COVID-19 case count could be used as a direct proxy for resource need.
 
-Ground truth counts of county-level incident cases were retrieved through the JHU COVID-19 Data repository \[[**CITE**]{.underline}\] via the covidHubUtils package \[[**CITE**]{.underline}\]. For the calculation of population-based resource allocations, country-level population estimates for January 1st, 2021 were sourced from the State of California Department of Finance.[@e-4popu].
+Ground truth counts of county-level incident cases were retrieved through the JHU COVID-19 Data repository via the covidHubUtils package.[@wang2021] For the calculation of population-based resource allocations, country-level population estimates for January 1st, 2021 were sourced from the State of California Department of Finance.[@e-4popu]. While these 2021 population estimates were calculated in 2025 and therefore would not have been available at the time of the Omicron epidemic, no publicly available vintages exist at from the time period and these 2021 estimates were not expected to have differed significantly from the 2020 census estimates that would have been available at the time.
 
 ## Model Selection
 
-Forecast submissions were deemed eligible for analysis if they included predictions for all 57 counties of interest on a given target date and horizon. Additionally, Forecast Hub ensembles (created via differing ensembling mechanisms from Hub forecast submissions) were dropped with the exception of the COVIDhub-4_week_ensemble.\[CITE DOCUMENTATION WHAT MAKES IT SPECIAL\] Additionally, the CU-nochange, CU-scenario_low, and CU-scenario_mid models were dropped, leaving only CU-select from among the compartmental forecasts submitted by Columbia University. According to the creators, the CU-select model was considered to be the most plausible scenario from among their submissions.[@pei] \[[CITE ZOLTAR]{.underline}\] Finally, models with submissions for fewer than half of the target dates of interest were excluded to ensure interpretability of forecast rankings.
+A systematic process was used to select eligible models from the set of all forecast submissions on the COVID-19 Forecast Hub.(Figure 2) Forecast submissions were considered to be complete if they included predictions for all 57 counties of interest on a given target date and horizon, while incomplete submissions were dropped. Forecast Hub ensembles (created via differing ensembling mechanisms from Hub forecast submissions) were excluded, with the exception of the COVIDhub-4_week_ensemble. Additionally, the CU-nochange, CU-scenario_low, and CU-scenario_mid models were dropped, leaving only CU-select from among the compartmental model forecasts submitted by Columbia University. According to the creators, the CU-select model was considered to be the most plausible scenario from among their submissions.[@pei; @cramer2022a] Finally, models with complete submissions for fewer than half of the target dates of interest were excluded to ensure fair comparability of forecast rankings. All models meeting these criteria were deemed "eligible" and used in the analysis.
 
-![Selection process of models for inclusion in the allocation scoring analysis. Forecasts were eligible if they submitted predictions at the 1- and 3-week forecast horizons for all 57 California counties to the COVID-19 Forecast Hub for at least 4 weeks during the period of 12/18/2021 to 03/12/2022. Additional models from Columbia University were removed to include only their preferred forecast (CU-select). Ensembles from the Forecast Hub were also dropped, with the exception of the COVIDhub-4_week_ensemble model. Finally, additional forecasts/allocation schemes were produced for scoring: an ensemble forecast produced via uniform-weighted averaging of each date's non-Hub ensemble qualifying submissions (eligible-models-ensemble), resource allocation proportional to the most recent county case counts available at time of forecast (recent-case-counts), and resource allocation proportional to census population that ignores any epidemiological information (per-capita).](Model%20Selection.png){width="80%"}
+![Selection process of models for inclusion in the allocation scoring analysis. Forecasts were eligible if they submitted predictions at the 1- and 3-week forecast horizons for all 57 California counties to the COVID-19 Forecast Hub for at least half of the 13 weeks during the period of 2021-12-18 to 2022-03-12. Additional models from Columbia University were removed to include only their preferred forecast (CU-select). Ensembles from the Forecast Hub were also dropped, with the exception of the COVIDhub-4_week_ensemble model. Finally, additional forecasts/allocation schemes were produced for scoring: an ensemble forecast produced via uniform-weighted averaging of each date's non-Hub ensemble qualifying submissions (eligible-models-ensemble), resource allocation proportional to the most recent county case counts available at time of forecast (recent-case-counts), and resource allocation proportional to census population that ignores any epidemiological information (per-capita).](Model%20Selection.png){width="80%"}
 
-In addition to eligible individual forecast submissions, an ensemble forecast, named the "eligible-models-ensemble," was generated as uniform weighted average of all models with eligible submissions for each respective target end date and horizon, excepting the Hub's existing ensemble forecast (COVIDhub-4_week_ensemble). Quantile estimates for the eligible-models-ensemble were produced as an unweighted average of qualifying submissions for that quantile - for example, to produce a 0.90 ensemble estimate for a given county, horizon, and target date, the mean was calculated from the 0.90 estimates from all eligible models submitting for that county, horizon, and date.
+In addition to eligible individual forecast submissions, an ensemble forecast, named the "eligible-models-ensemble," was generated as uniform weighted average of all models with eligible submissions for each respective week end date and horizon, excepting the Hub's existing ensemble forecast (COVIDhub-4_week_ensemble). Quantile estimates for the eligible-models-ensemble were produced as an uniform-weighted average of qualifying submissions for that quantile — for example, to produce a 90th quantile ensemble estimate for a given county, horizon, and target date, the mean was calculated from the 90th quantile estimates from all eligible models submitting for that county, horizon, and date. For brevity, the COVIDhub-4_week_ensemble was relabeled "COVIDhub-ensemble."
 
-Finally, 2 benchmark allocation schemes were evaluated: a "per-capita" allocation scheme, in which the units of resource were allocated proportionally to estimated county population and ignoring epidemiological data, and a "recent-case-counts" scheme, n which the units of resource were allocated proportionally to the most recent case data for each country at the date of forecast (equivalent to the 0.500 quantile estimate of the COVIDhub-baseline model).
+Finally, two benchmark allocation schemes were evaluated: a "per-capita" allocation scheme, in which the units of resource were allocated proportionally to estimated county population and ignoring epidemiological data, and a "recent-case-counts" scheme, in which the units of resource were allocated proportionally to the most recent case data for each country at the date of forecast. The benchmarks were intended to reflect approaches commonly used in public health practice: the per-capita scheme as a stand-in for resource distribution based on census population and the recent-case-counts scheme as a stand-in for resource distribution based on recent case reporting. Notably, as the recent-case-counts scheme was based on the information available at the time of forecasting, it reflected inaccuracies in the case reporting data, such as due to reporting delays and data quality issues.
 
 ## Statistical Analysis
 
@@ -315,107 +440,25 @@ Finally, 2 benchmark allocation schemes were evaluated: a "per-capita" allocatio
 
 In order to score the forecasts, optimized resource allocation schemes had to be produced from predictions reported in a quantile format. The method of resource allocation included in the `alloscore` package's `alloscore()` function was utilized for this process.[@gerding2024]
 
-In this method, first, the set of quantiles submitted to the Hub is used to interpolate a cumulative distribution function (CDF) of expected case counts for each forecast submission. Next, using the calculated CDFs of the locations of interest and a set resource constraint, an iterative process is used to solve for a forecast-informed allocation of resource across the locations. At a given probability level, the predicted case counts from the CDFs are summed over all locations to determine the total predicted resource need at the probability level. The algorithm then iterates, increasing or decreasing the probability level across CDFs in parallel to solve for a probability level that approximates the total resource constraint. The resulting solution, expressed as a set of predicted case counts (i.e. predicted resource needs) across locations at the optimized probability level, are considered the forecast's allocation scheme for the target date and horizon. These allocation schemes are then scored using the allocation score procedure.
+In this method, first, the set of quantiles submitted to the Hub is used to interpolate a continuous cumulative distribution function (CDF) of expected case counts for each forecast submission. Next, using the calculated CDFs of the forecasts for the locations of interest and a set resource constraint, an iterative process is used to solve for a forecast-informed allocation of resources across the locations. At a given probability level, the predicted case counts from the CDFs are summed over all locations to determine the total predicted resource need at the probability level. The algorithm then iterates, increasing or decreasing the probability level across CDFs in parallel to solve for a probability level that approximates the total resource constraint. The resulting solution, expressed as a set of predicted case counts (i.e. predicted resource needs) across locations at the optimized probability level, are considered the forecast's allocation scheme for the target date and horizon. These allocation schemes are then scored using the allocation score procedure.
 
 ### Integrated Allocation Score
 
-For each respective target date and horizon, integrated allocation scores for forecasts were calculated using resource constraints ranging from 70% to 110% of ground truth case count (true need) at the respective target date (one allocation score for each percent between 70% and 110%, centered at 90% of true need, n = 41). A uniform-weighted integrated allocation score was used for most analyses, calculated as a mean of the allocation scores at each of the 41 resource constraints. To evaluate the impact of probability weighting on IAS, uniform-weighted scores were compared to a normal-weighted score, calculated using a normal distribution centered on the mean resource constraint (90% of true need for each forecast date). For each forecast date, standard deviation was calculated by assuming that the constraints at the 2.5th and 97.5th percentiles are 4 standard deviations apart (as dictated by a standard normal distribution) and thereby calculating standard deviation as the difference between these values divided by 4.
-
-```{r echo=FALSE, warning=FALSE, fig.cap= "Omicron Wave in California: Allocation Score Resource Constraints. The grey line represents 90% of true need, while the shaded area bounds 70%-110% of true need. Allocation scores were determined at 41 different resource constraint levels between 70% and 110% and averaged using both uniform- and normal-weighting to calculate integrated allocation scores."}
-
-truth_data_ca <- truth_data %>% dplyr::filter(location_name != "California" & location_name != "Los Angeles County") %>% 
-  dplyr::filter(target_end_date > as.Date("2021-10-15")) %>% 
-  dplyr::filter(target_end_date < as.Date("2022-06-15")) %>%
-  group_by(target_end_date) %>%
-  summarise(value = sum(value)) %>% 
-  mutate(max = value*1.10,
-           min = value*0.70,
-           mid = value*0.90)
-
-dates_forecasts <- truth_data_ca %>% 
-  dplyr::filter(target_end_date > as.Date("2021-12-17")) %>% 
-  dplyr::filter(target_end_date < as.Date("2022-03-15"))
-date_peak <- truth_data_ca %>% dplyr::filter(target_end_date == as.Date("2022-01-15"))
-
-resourceconstraintplot <- ggplot(data=truth_data_ca, aes(x=target_end_date, y=value)) +
-  geom_ribbon(aes(ymin = min, ymax = max), fill = "grey90") + 
-  geom_point(size=0.5) + 
-  geom_line() + 
-  labs(x = "MMWR Week End Date", y ="Weekly Incident Cases") + 
-  scale_x_date(breaks = seq(min(truth_data_ca$target_end_date),max(truth_data_ca$target_end_date),by="week"),
-               minor_breaks = NULL) + 
-  theme_bw() + 
-  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1, size = 8),
-        axis.text.y = element_text(size = 8),
-        axis.title.x = element_text(size = 10),
-        axis.title.y = element_text(size = 10),
-        plot.title = element_text(size = 12),
-        plot.subtitle = element_text(size = 10)) + 
-  geom_point(data = dates_forecasts, aes(x=target_end_date, y=value), shape=15, size= 2.5, color="#00BFC4") +
-  geom_line(aes(x=target_end_date, y=mid), color="grey50", size=0.25)
-  
-  
-resourceconstraintplot
-```
+For each respective target date and horizon, integrated allocation scores were calculated using resource constraints ranging from 70% to 110% of ground truth case count (considered to be a proxy for true resource need) at the respective target date (one allocation score for each percentage point between 70% and 110%, centered at 90% of true need, n = 41, see Figure S1 in Supplemental Materials). A uniform-weighted IAS was used for most analyses, calculated as a mean of the allocation scores at each of the 41 resource constraints. To evaluate the impact of probability weighting on IAS, a normal-weighted IAS was also calculated using normal weighting centered on the mean resource constraint (90% of true need for each forecast date). For each forecast date, the standard deviation for the normal distribution was calculated as one quarter of the difference between the 70% and 110% resource constraints, as the 2.5th and 97.5th percentiles of a normal distribution are four standard deviations apart. Additionally, the AS at the 90% resource constraint, labelled here as "90% AS" for short, was also analyzed, in order to evaluate the value added by averaging using the IAS procedure.
 
 ### Comparisons Between IAS and Other Scores
 
-In addition to uniform-weighted IAS and normal-weighted IAS, forecasts were evaluated via weighted interval score (WIS) for each target date, county, and horizon.[@bracher2021] Mean WIS (MWIS) was calculated as the unweighted average WIS score across all 57 counties for a given target date and horizon. Spearman's $\rho$ was used to evaluate pairwise agreement in scores of models between scoring measures, and Kendall's $\tau$ was used to evaluate agreement in rankings.
+In addition to uniform-weighted IAS and normal-weighted IAS, forecasts were evaluated via weighted interval score (WIS) for each target date, county, and horizon.[@bracher2021] Mean WIS (MWIS) was calculated as the unweighted average WIS score across all 57 counties and compared to IAS at the same target date and horizon. Spearman's $\rho$ was used to evaluate pairwise agreement in numerical scores of models between measures. Score rankings were calculated as specified in Cramer *et al.*, 2022 and Kendall's $\tau$ was used to evaluate agreement in rankings.[@cramer2022a]
 
-### Technical
+### Code
 
-All analyses were run in R version 4.6.1 using the `targets` package version 1.11.3 [@landau2021]. AS and IAS were calculated using the `alloscore` package [@gerding2026] and WIS scores using the `scoringutils` package[@bosse].
+All analyses were run in R version 4.6.1 using the `targets` package version 1.11.3 [@landau2021]. 90% AS and IAS were calculated using the `alloscore` package [@gerding2026] and WIS scores using the `scoringutils` package[@bosse]. The code for all analyses can be found on \[**link to be added**\].
 
 # Results
 
 ## Model Availability
 
-```{r echo=FALSE, warning=FALSE, fig.cap="Complete forecast submissions by model and date. Forecast submissions were considered complete if they provided predictions for all 57 counties of interest. Hub validation procedures required that forecasts in quantile format provide predictions across 7 quantiles in order to be accepted."}
-
-reported <- rbind(forecast_data1wk, forecast_data3wk) %>% 
-  dplyr::filter(location_name != "Los Angeles County")
-
-pointestimatecompleteness <- as.data.frame(table(reported$model, reported$target_end_date,
-                                                 reported$horizon, reported$quantile))
-pointestimatecompleteness <- rename(as_tibble(pointestimatecompleteness), Model = Var1, Date = Var2, Horizon = Var3, Quantile = Var4)
-pointestimatecompleteness$Freq <- as.numeric(pointestimatecompleteness$Freq)
-pointestimatecompleteness <- pointestimatecompleteness %>% dplyr::mutate(FreqDiscrete = case_when(
-  Freq< 57 ~ "No Prediction",
-  Freq>=57  ~ "Prediction",
-  TRUE ~ NA)) %>% dplyr::mutate(Horizon = case_when(
-  Horizon == 1 ~ "1-Week Horizon",
-  Horizon == 3 ~ "3-Week Horizon",
-  TRUE ~ NA))
-pointestimatecompleteness$Date <- as.factor(pointestimatecompleteness$Date)
-
-# Make fillers for the per-capita and recent-case-counts allocations
-other_models <- data.frame(Model = c("per-capita", "recent-case-counts"), Freq = c("57", "57"))
-dates_quantiles <- pointestimatecompleteness %>% 
-  dplyr::filter(Model == "COVIDhub-baseline") %>% select(-Model, -Freq) 
-other_models <- merge(other_models, dates_quantiles)
-
-plotcompleteness <- function(data, quantile, other_models) { 
-data %>%
-    rbind(other_models)  %>%    
-  ggplot(aes(y=Model, x=Date, fill=FreqDiscrete), color= "#A6CEE3FF") +
-  geom_tile(color= "#A6CEE3FF") + 
-  scale_color_manual(
-    name = "Forecast Submission",
-    values = c("Prediction" = "#1F78B4FF", 
-               "No Prediction" = "white" 
-               ), 
-    labels = c("Prediction", "No Prediction"),
-    aesthetics = "fill")  +
-  theme(axis.text.x=element_text(angle=60, hjust=1), legend.position = "none") +
-    labs(x = "MMWR Week End Date") + facet_wrap(~Horizon) +
-    scale_y_discrete(limits=rev)
-}
-
-completeness <- plotcompleteness(pointestimatecompleteness, quantile = 0.75, other_models)
-completeness
-```
-
-At the 1 and 3 week forecast horizons, a total of 9 forecasts/schemes were evaluated, including the eligible-models-ensemble forecast and the per-capita and recent-case-counts schemes. Figure 4 outlines eligible forecast submissions (defined as submissions providing the required quantiles for all 57 counties of interest) by target date. Following model selection, all eligible submissions were used in the analysis. All eligible models for a given target and horizon were incorporated into the eligible-models-ensemble, with the exception of the COVIDhub-4_week_ensemble, which had been produced via ensembling methods. [**\[model order in viz? ADD PER CAP AND MOST RECENT DATA AS SCHEMES\]**]{.underline}
+At the 1- and 3-week forecast horizons, a total of 9 forecasts/schemes were evaluated, including the eligible-models-ensemble forecast and the per-capita and recent-case-counts benchmark schemes. (Figure S4) All eligible forecast submissions for a given target and horizon were incorporated into the eligible-models-ensemble, with the exception of the COVIDhub-ensemble (COVIDhub-4_week_ensemble), which had been produced via ensembling methods and was therefore excluded from the ensemble. Following model selection, all eligible forecast submissions, ensembles, and allocation schemes were used in the analysis.
 
 ## Integrated Allocation Score
 
@@ -457,26 +500,22 @@ beat_percap_target_IAS <- score_comparison_percap_IAS %>%
 
 ```
 
-```{r echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.align = 'center', fig.cap="Integrated allocation scores over time, at the 1- and 3-week horizons, based on uniform-weighted averages of the 70% - 110% resource constraint levels. Scores at both horizons are seen to track roughly with the epidemic curve. The forecasts frequently fail to outperform the per-capita resource allocation scheme (shown in pale orange) at the 3-week horizon, particularly at the peak of the epidemic."}
+```{r echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.align = 'center', fig.cap="Integrated allocation scores over time, at the 1- and 3-week horizons, based on uniform-weighted averages of the 70% - 110% resource constraint levels. Scores at both horizons are seen to track roughly with the epidemic curve. The forecasts frequently fail to outperform the per-capita resource allocation scheme (shown in pink) at the 3-week horizon, particularly at the peak of the epidemic."}
 
-# Old Colors
-# paletteer_d("RColorBrewer::Paired")
-# Colors are:
-#A6CEE3FF #1F78B4FF #B2DF8AFF #33A02CFF #FB9A99FF #E31A1CFF #FDBF6FFF #FF7F00FF #CAB2D6FF #6A3D9AFF #FFFF99FF #B15928FF 
-graphcolors <- c( "#1F78B4FF", "#B2DF8AFF", "#33A02CFF", "#FB9A99FF","#E31A1CFF","#A6CEE3FF",  "#FF7F00FF","#FDBF6FFF", "#CAB2D6FF", "#6A3D9AFF")
-
-# New Colors:
+# Colors:
 # paletteer_d("ggsci::category10_d3")
 # Colors are: #1F77B4FF #FF7F0EFF #2CA02CFF #D62728FF #9467BDFF #8C564BFF #E377C2FF #7F7F7FFF #BCBD22FF #17BECFFF 
-graphcolors <-  c("#1F77B4FF", "#FF7F0EFF", "#2CA02CFF", "#D62728FF", "#9467BDFF", "#8C564BFF", "#E377C2FF", "#BCBD22FF", "#17BECFFF")
+graphcolors <-  c("#FF7F0EFF", "#1F77B4FF", "#BCBD22FF", "#D62728FF", "#9467BDFF", "#8C564BFF", "#E377C2FF" ,"#2CA02CFF", "#17BECFFF")
 
 all_scores %>% dplyr::mutate(horizon_display = dplyr::case_when(
-      horizon == 1 ~ "1 Week Horizon",
-      horizon == 3 ~ "3 Week Horizon",
-      TRUE ~ NA)) %>% drop_na(horizon_display) %>%
-  ggplot(aes(x=as.factor(target_end_date), y=IAS, group = model, color = model)) +
+  horizon == 1 ~ "1 Week Horizon",
+  horizon == 3 ~ "3 Week Horizon",
+  TRUE ~ NA)) %>% drop_na(horizon_display) %>%
+  ggplot(aes(x=as.factor(target_end_date), y=IAS, group = model, color = model, 
+             shape = model)) +
   scale_color_manual(
     values = graphcolors) +
+  scale_shape_manual(values = c(16, 17, 15, 18, 8, 4, 5, 10, 3)) +
   geom_point() + 
   geom_line() + 
   labs(x = "MMWR Week End Date", y ="Integrated Allocation Score") + 
@@ -486,18 +525,18 @@ all_scores %>% dplyr::mutate(horizon_display = dplyr::case_when(
   facet_wrap(~horizon_display, nrow=1) +
   theme(legend.position = "right", legend.text=element_text(size=8), 
         plot.title = element_text(size=10), legend.title = element_text(size=10),
-        axis.text = element_text(size = 8)) 
+        axis.text = element_text(size = 8)) + labs(color = 'Model', shape = 'Model')
 ```
 
-Uniform-weighted IAS results were found to vary over time for each model (Figure 5), but largely scaled with the epidemic curve. At the 3-week horizon, the IAS values were typically found to be higher than those at the 1-week horizon, reflecting poorer forecast performance. At both horizons, the scores of the forecasts as a whole were found to peak at the weeks of January 15th and 22nd and be lowest at the start and end of the omicron wave, in general alignment with the epidemic curve. Scores of individual forecasts, however, varied in their highest- and lowest-scoring weeks, as well as the shapes of their curves.
+Uniform-weighted IAS results were found to vary over time for each model (Figure 3), but largely scaled with the epidemic curve. At the 3-week horizon, the IAS values were typically found to be higher than those at the 1-week horizon, reflecting poorer forecast performance and more difficulty predicting at longer time horizons. At both horizons, the scores of the forecasts as a whole were found to peak at the weeks of January 15th and 22nd and be lowest at the start and end weeks of the omicron wave, in general alignment with the epidemic curve. Scores of individual forecasts, however, varied in their highest- and lowest-scoring weeks.
 
-Being based on census populations instead of epidemiological data, the per-capita resource allocation scheme was used as a control. At the 1-week horizon, models scored better than per-capita more frequently than at the 3-week horizon (58.3% at the 1-week horizon, 21.8% at the 3-week horizon). At the 1-week horizon, 6 of the 9 submitting models (COVIDhub-4_week_ensemble, CUBoulder-COVIDLSTM, CU-select, eligible-models-ensemble, JHUAPL-Bucky, recent-case-counts) outscored per-capita in more than half of their predictions. In contrast, at the 3-week horizon, only 1 model, CUBoulder-COVIDLSTM, scored better than per-capita in more than half of its predictions. Of the models, 4 outperformed per-capita in more than half of their predictions over both horizons: COVIDhub-4_week_ensemble (53.9%), eligible-models-ensemble (57.7%), recent-case-counts (61.5%), and CUBoulder-COVIDLSTM (64.0%).
+Performance relative to the benchmark, the per-capita resource allocation, varied by horizon. At the 1-week horizon, models scored better than per-capita more frequently than at the 3-week horizon (60% at the 1-week horizon, 22% at the 3-week horizon). At the 1-week horizon, 6 of the 8 submitting models (COVIDhub-ensemble, CUBoulder-COVIDLSTM, CU-select, eligible-models-ensemble, JHUAPL-Bucky, recent-case-counts) outscored per-capita in more than half of their predictions. In contrast, at the 3-week horizon, only 1 model, CUBoulder-COVIDLSTM, scored better than per-capita in more than half of its predictions. Of the models, 4 outperformed per-capita in more than half of their predictions over both horizons: COVIDhub-ensemble (54%), eligible-models-ensemble (58%), recent-case-counts (62%), and CUBoulder-COVIDLSTM (64%).
 
-Of the forecast dates, the week of December 18th had the highest proportion of predictions (15 of 17 predictions, 88.2%) outperforming the per-capita allocation in IAS, followed by February 26th (11 of 16 predictions, 68.8%) and March 5th (8 of 16 predictions, 50%). In contrast, forecast predictions for the peak weeks of the epidemic (January 15th, 22nd, and 29th) outperformed per-capita a third of the time or less. Disparities between IAS values of the per-capita allocation scheme and the other models were particularly dramatic at the 3-week horizon during the peak weeks of the epidemic.
+Relative performance was also found to depend on target date. Of the forecast dates, the week of December 18th had the highest proportion of predictions (13 of 15 predictions, 87%) outperforming the per-capita allocation in IAS, followed by February 26th (11 of 16 predictions, 69%) and the weeks of January 1st and March 5th (both 8 of 16 predictions, 50%). In contrast, forecast predictions for the peak weeks of the epidemic (January 15th, 22nd, and 29th) showed far less success in outperforming per-capita. Disparities between the IAS values of the per-capita allocation scheme and the other models were particularly dramatic at the 3-week horizon for forecasts of these peak weeks: none of the 3-week horizon forecasts for those weeks outperformed the per-capita allocation scheme.
 
-```{r echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center', fig.cap = "Uniform-weighted IAS for selected forecasts/allocation schemes as a percentage of the score of the per-capita allocation scheme, by target date. At the 1-week horizon, both the ensemble models and the recent-case-counts allocation scheme are found to outperform the per-capita early in the epidemic. At the 3-week horizon, the per-capita scheme is found to outperform the forecasts dramatically at almost all target dates. Noteably, IAS scores of the recent-case-counts allocation are found to track very closely with those of the ensemble models, while the COVIDhub-baseline model (which uses the same recent case counts as its point estimate, but includes a prediction interval), shows worse performance."}
+```{r echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center', fig.cap = "Uniform-weighted IAS for selected forecasts/allocation schemes as a percentage of the score of the per-capita allocation scheme, by target date. At the 1-week horizon, both the ensemble models and the recent-case-counts allocation scheme are found to outperform the per-capita at the majority of timepoints, but most dramatically early in the epidemic. At the 3-week horizon, the forecasts score dramatically worse than the per-capita scheme at almost all target dates. Noteably, IAS scores of the recent-case-counts allocation are found to track very closely with those of the ensemble models, while the COVIDhub-baseline model (which uses the same recent case counts as its point estimate, but includes a prediction interval), shows worse performance."}
 
-# Calculate Scores Relative to per-capita control
+# Calculate Scores Relative to per-capita benchmark
 per_cap_IAS <- all_scores %>% dplyr::filter(model == "per-capita") %>% 
   select(target_end_date, horizon, IAS) %>% 
   rename("per-capita integrated alloscore" = IAS)
@@ -510,60 +549,69 @@ relative_IAS <- relative_IAS %>%
     model_display = dplyr::case_when(
       model == "per-capita" ~ "per-capita",
       model == "eligible-models-ensemble" ~ "eligible-models-ensemble",
-      model == "COVIDhub-4_week_ensemble" ~ "COVIDhub-4_week_ensemble",
+      model == "COVIDhub-ensemble" ~ "COVIDhub-ensemble",
       model == "COVIDhub-baseline" ~ "COVIDhub-baseline",
       model == "recent-case-counts" ~ "recent-case-counts",
+      model == "CUBoulder-COVIDLSTM" ~ "CUBoulder-COVIDLSTM",
       TRUE ~ "Other"
     )
   ) %>% dplyr::mutate(model_display = factor(model_display, 
                                              levels = c("per-capita", 
-                                                        "COVIDhub-4_week_ensemble",
+                                                        "COVIDhub-ensemble",
                                                         "eligible-models-ensemble", 
-                                                        "COVIDhub-baseline", "recent-case-counts", "Other"))) %>%
-    dplyr::mutate(horizon_display = dplyr::case_when(
-      horizon == 1 ~ "1-Week Horizon",
-      horizon == 3 ~ "3-Week Horizon",
-      TRUE ~ NA)) %>% 
-        dplyr::mutate(horizon_display = factor(horizon_display, 
-                                             levels = c("1-Week Horizon", "3-Week Horizon")))
+                                                        "COVIDhub-baseline", 
+                                                        "recent-case-counts", 
+                                                        "CUBoulder-COVIDLSTM", 
+                                                        "Other"))) %>%
+  dplyr::mutate(horizon_display = dplyr::case_when(
+    horizon == 1 ~ "1-Week Horizon",
+    horizon == 3 ~ "3-Week Horizon",
+    TRUE ~ NA)) %>% 
+  dplyr::mutate(horizon_display = factor(horizon_display, 
+                                         levels = c("1-Week Horizon", "3-Week Horizon")))
 
 # REVISED VERSION OF RELATIVE PLOTS THAT IS FACET WRAPPED
 # Graph - highlighted models = eligible-models-ensemble, covidhub-baseline
 relative_IAS_subset <- relative_IAS %>% 
-  dplyr::filter(model %in% c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline", "recent-case-counts"))
+  dplyr::filter(model %in% c("per-capita", "COVIDhub-ensemble", 
+                             "eligible-models-ensemble", "COVIDhub-baseline", "recent-case-counts", "CUBoulder-COVIDLSTM"))
 ggplot(data = relative_IAS, 
        mapping = aes(x = as.factor(target_end_date), y = `relative integrated alloscore`, group = model,
                      color = `model_display`)) +
   geom_line(size= 0.75) +
   scale_color_manual(name="Model", 
-                     values=c("per-capita"="black","COVIDhub-4_week_ensemble" = "#A6CEE3FF", 
-                              "eligible-models-ensemble"="#E31A1CFF",
-                              "COVIDhub-baseline" = "#1F78B4FF", 
-                              "recent-case-counts"="green4", "Other"= "grey"),
-                     labels = c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline", "recent-case-counts", "Other"),
+                     values=c("per-capita"="black",
+                              "COVIDhub-ensemble" = "#1F77B4FF", 
+                              "eligible-models-ensemble"= "#9467BDFF",
+                              "COVIDhub-baseline" = "#FF7F0EFF", 
+                              "recent-case-counts"= "#2CA02CFF", 
+                              "CUBoulder-COVIDLSTM" = "#D62728FF", 
+                              "Other"= "grey85"),
+                     labels = c("per-capita", "COVIDhub-ensemble", 
+                                "eligible-models-ensemble", "COVIDhub-baseline", "recent-case-counts", 
+                                "CUBoulder-COVIDLSTM", "Other"),
                      drop = F) +
   geom_line(data = relative_IAS_subset,
             size = 1) +
   #scale_x_date(date_breaks = "1 month", date_labels = "%b %Y") +
-  ylab("IAS Relative to Per-Capita (log-transformed)") +
-  xlab("Forecast Date") +
+  ylab("IAS Relative to Per-Capita (log scale)") +
+  xlab("MMWR Week End Date") + labs(fill = 'Model') + 
   theme_bw() +
   theme(
-    axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0),
+    axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0, size=8),
     plot.title.position = "plot",
-    legend.position = "right", axis.title = element_text(size=8), 
-    legend.text=element_text(size=6)) + 
+    legend.text=element_text(size=8), 
+    plot.title = element_text(size=10), legend.title = element_text(size=10),
+    axis.text = element_text(size = 8)) + 
   scale_y_continuous(labels = scales::percent, transform = "log10") + facet_wrap(~horizon_display, nrow=1)
 
 ```
 
-Figure 6 displays the IAS values as a percentage of the IAS of the control per-capita allocation, with select models highlighted (COVIDhub-4_week_ensemble, COVIDhub-baseline, eligible-models-ensemble, and recent-case-counts). In this visualization, lines under the bolded black line (representing 100% of the per-capita IAS) indicate better performance. Both ensemble models were found to frequently score lower than the per-capita allocation at the 1 week horizon, but not at the 3-week horizon. Scores were notably higher than the per-capita score on January 22nd (the peak of the epidemic) at the 3-week horizon, with all forecasts scoring at least double that of the per-capita allocation via IAS. The COVIDhub-baseline model was found to be outscored by the per-capita allocation and both ensembles for nearly all forecast dates, but disparities were particularly dramatic at the 3 week horizon. [**\[CUBoulder-COVIDLSTM\]**]{.underline}
+Figure 4 displays the IAS values as a percentage of the score of the benchmark per-capita allocation for the given date, with select models highlighted: COVIDhub-ensemble, COVIDhub-baseline, CUBoulder-COVIDLSTM (which was found to rank particularly highly in IAS), eligible-models-ensemble, and recent-case-counts. In this visualization, lines under the bolded black line (representing 100% of the per-capita IAS) indicate better performance. Both ensemble models and CUBoulder-COVIDLSTM were found to score lower than the per-capita allocation frequently at the 1-week horizon, however this performance was similar to that of the other benchmark, the recent-case-counts allocation scheme. Scores were notably higher than the per-capita score around January 22nd (the peak of the epidemic) at the 3-week horizon, with all forecasts scoring at least double that of the per-capita allocation via IAS. The COVIDhub-baseline model was found to be outscored by the per-capita allocation and both ensembles for nearly all forecast dates, but disparities were particularly dramatic at the 3-week horizon.
 
 ## Comparisons Between IAS and Other Scores
 
-```{r echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center', fig.cap = "Scatter plots of pairwise comparisons between scoring measures: (A) AS vs IAS, (B) AS vs MWIS, and (C) IAS vs MWIS. In all 3 comparisons, and particularly in the comparison between AS and IAS, strong positive correlations were found via Spearman's $\\rho$."}
+```{r echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center', fig.cap = "Scatter plots of pairwise comparisons between scoring measures: (A) IAS vs. 90% AS, (B) MWIS vs. 90% AS, and (C) MWIS vs. IAS, with each dot indicating the scores for a single submission. In all 3 comparisons, and particularly in the comparison between AS and IAS, strong positive correlations are found via Spearman's $\\rho$. The per-capita and recent-case-counts allocation schemes weren't scored by MWIS, as they had no predictive distribution."}
 
 scattercompare_AS_IAS <- ggplot(data = all_scores, 
        aes(x=`alloscore`, y = `IAS`)) +
@@ -571,8 +619,8 @@ scattercompare_AS_IAS <- ggplot(data = all_scores,
     values = graphcolors) + 
   #geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
   geom_point(aes(color = model)) + theme_bw() +  
-  labs(title = "AS vs IAS") + 
-  xlab("AS") + ylab("IAS") + stat_correlation(use_label("R", "p"),
+  labs(title = "90% AS vs IAS", fill = "Model") + 
+  xlab("90% AS") + ylab("IAS") + stat_correlation(use_label("R", "p"),
                                                 method = "spearman",  size = 2.75) + 
   theme(legend.position = "bottom", legend.text=element_text(size=10), plot.title = element_text(size=10), 
         axis.text = element_text(size = 8, angle = 45, vjust = 1.0, hjust = 1.0)) + 
@@ -583,8 +631,8 @@ scattercompare_AS_MWIS <- ggplot(data = all_scores,
     values = graphcolors) + 
   #geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
   geom_point(aes(color = model)) + theme_bw() +  
-  labs(title = "AS vs MWIS") + 
-  xlab("AS") + ylab("MWIS") + stat_correlation(use_label("R", "p"),
+  labs(title = "90% AS vs MWIS", fill = "Model") + 
+  xlab("90% AS") + ylab("MWIS") + stat_correlation(use_label("R", "p"),
                                                 method = "spearman",  size = 2.75) + 
   theme(legend.position = "bottom", legend.text=element_text(size=10), plot.title = element_text(size=10), 
         axis.text = element_text(size = 8, angle = 45, vjust = 1.0, hjust = 1.0)) + 
@@ -595,7 +643,7 @@ scattercompare_IAS_MWIS <- ggplot(data = all_scores,
     values = graphcolors) + 
   #geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
   geom_point(aes(color = model)) + theme_bw() +  
-  labs(title = "IAS vs MWIS") + 
+  labs(title = "IAS vs MWIS", fill = "Model") + 
   xlab("IAS") + ylab("MWIS") + stat_correlation(use_label("R", "p"),
                                                 method = "spearman", size = 2.75) + 
   theme(legend.position = "bottom", legend.text=element_text(size=10), plot.title = element_text(size=10),
@@ -606,18 +654,18 @@ scattercompare_IAS_MWIS <- ggplot(data = all_scores,
   plot_annotation(tag_levels = "A") & 
   theme(legend.position = "bottom", legend.text=element_text(size=8), legend.key.size = unit(0.5, 'cm'),
         legend.key.width =  unit(0.25, 'cm'), legend.title = element_text(size=10)) + 
-  labs(fill='Model') 
+  labs(fill = "Model") 
 
 ```
 
-Comparisons between scoring metrics found strong monotonic correlations between the scoring metrics, with low scores in one metric predictive of low scores in the other two metrics. In Figure 7, scores are compared between pairs of metrics via scatter plot, with each dot indicating the scores for a single submission. AS and IAS were found to have a near-perfect correlation by Spearman's $\rho$ ($\rho$ = 1.00, p \< 0.001), though both AS and IAS were also found to be strongly positively correlated with MWIS ($\rho$ = 0.91 and 0.90, respectively). No single model was notable for its outliers or deviations from the trends seen on the plots.
+Pairwise comparisons were conducted between 90% AS and IAS, between 90% AS and MWIS, and between IAS and MWIS. Because the per-capita and recent-case-counts schemes did not incorporate probability distributions but rather were calculated deterministically, MWIS was not calculated for predictions made using those schemes. Comparisons between scoring metrics found strong positive correlations between the scoring metrics. (Figure 5) 90% AS and IAS were found to have a near-perfect correlation by Spearman's $\rho$ ($\rho$ = 1.00, p \< 0.001), though both 90% AS and IAS were also found to be strongly correlated with MWIS ($\rho$ = 0.91 and 0.90, respectively). No single model was notable for its outliers or deviations from the trends seen on the plots.
 
-```{r echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center', fig.cap = "Mean rank (over dates and horizons (A) and over dates(B)) of models by scoring metric for AS, IAS, and MWIS, by model. Because the recent-case-counts and per-capita allocation schemes are generated without the use of prediction intervals, MWIS was not calculated. The ensemble models (COVIDhub-4_week_ensemble and eligible-models-ensemble) are among the best-ranking models across all 3 scoring metrics, alongside CUBoulder-COVIDLSTM. The per-capita allocation scheme was also found to rank highly in AS and IAS, though MWIS could not be calculated. Models showing high mean rank in one scoring method are typically found to be among the highest ranking in other metrics, though outliers exist, such as FAIR-NRAR at the 1-week horizon, and CU-select at the 3-week horizon."}
+```{r echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center', fig.cap = "Mean rank, over dates and horizons (A) and over dates (B), of models by scoring metric for 90% AS, IAS, and MWIS, by model. The Hub ensemble models (COVIDhub-ensemble and eligible-models-ensemble) are among the best-ranking models across all 3 scoring metrics, alongside CUBoulder-COVIDLSTM. The per-capita allocation scheme was also found to rank highly in AS and IAS, though MWIS could not be calculated. Models showing high mean rank in one scoring method are typically found to be among the highest ranking in other metrics, though outliers exist, such as CU-select at the 1- and 3-week horizons. The per-capita and recent-case-counts allocation schemes weren't scored by MWIS, as they had no predictive distribution."}
 
 # Mean rank MWIS vs AS90% vs IAS
 meanranks_wide <- all_scores %>% group_by(model) %>% 
   summarise("MWIS" = mean(MWIS_rank_std, na.rm=TRUE),
-            "AS" = mean(allo_rank_std, na.rm=TRUE),
+            "90% AS" = mean(allo_rank_std, na.rm=TRUE),
             "IAS" = mean(ias_rank_std, na.rm=TRUE)) %>% 
   mutate_all(~ifelse(is.nan(.), NA, .)) %>%
   rename("Model" = model) 
@@ -625,9 +673,10 @@ meanranks <- meanranks_wide %>%
   pivot_longer(!Model, names_to = "Score", values_to = "Mean Rank") %>%
   ungroup()
 
-meanranks_plot <- ggplot(data= meanranks, aes(x=Score, y=`Mean Rank`, group = Model, color = Model)) +
+meanranks_plot <- ggplot(data= meanranks, aes(x=Score, y=`Mean Rank`, group = Model, color = Model, shape = Model)) +
   scale_color_manual(
     values = graphcolors) +
+  scale_shape_manual(values = c(16, 17, 15, 18, 8, 4, 5, 10, 3)) +
   geom_point() + 
   geom_line() + 
   #scale_y_reverse(limits = c(1, 8), breaks=1:8, minor_breaks=NULL) + 
@@ -636,7 +685,7 @@ meanranks_plot <- ggplot(data= meanranks, aes(x=Score, y=`Mean Rank`, group = Mo
 # By Horizon
 meanranks_horizon <- all_scores %>% group_by(model, horizon) %>% 
   summarise("MWIS" = mean(MWIS_rank_std, na.rm=TRUE),
-            "AS" = mean(allo_rank_std, na.rm=TRUE),
+            "90% AS" = mean(allo_rank_std, na.rm=TRUE),
             "IAS" = mean(ias_rank_std, na.rm=TRUE)) %>% 
   drop_na(horizon) %>% 
   rename("Model" = model) %>%
@@ -648,9 +697,11 @@ meanranks_horizon <- all_scores %>% group_by(model, horizon) %>%
       TRUE ~ NA))
 
 meanranks_horizon_plot <- ggplot(data= meanranks_horizon, 
-                                 aes(x=Score, y=`Mean Rank`, group = Model, color = Model)) +
+                                 aes(x=Score, y=`Mean Rank`, group = Model, color = Model, 
+                                     shape = Model)) +
   scale_color_manual(
     values = graphcolors) +
+  scale_shape_manual(values = c(16, 17, 15, 18, 8, 4, 5, 10, 3)) +
   geom_point() + 
   geom_line() + 
   #scale_y_reverse(limits = c(1, 10), breaks=1:10, minor_breaks=NULL) + 
@@ -660,13 +711,13 @@ meanranks_horizon_plot <- ggplot(data= meanranks_horizon,
   plot_annotation(tag_levels = "A") & 
   theme(legend.position = "right", legend.text=element_text(size=8), legend.key.size = unit(0.5, 'cm'),
         legend.key.width =  unit(0.25, 'cm'), legend.title = element_text(size=10)) + 
-  labs(fill='Model') 
+  labs(fill='Model', shape = 'Model') 
 
 
 # all
-kendall_meanrank_ASvsIAS <- cor.test(meanranks_wide$AS, meanranks_wide$IAS, 
+kendall_meanrank_ASvsIAS <- cor.test(meanranks_wide$`90% AS`, meanranks_wide$IAS, 
                        use = "pairwise.complete.obs", method = 'kendall')$estimate ## AS vs IAS
-kendall_meanrank_ASvsMWIS <- cor.test(meanranks_wide$AS, meanranks_wide$MWIS, 
+kendall_meanrank_ASvsMWIS <- cor.test(meanranks_wide$`90% AS`, meanranks_wide$MWIS, 
                        use = "pairwise.complete.obs", method = 'kendall')$estimate  ## AS vs MWIS
 kendall_meanrank_IASvsMWIS <- cor.test(meanranks_wide$IAS, meanranks_wide$MWIS, 
                        use = "pairwise.complete.obs", method = 'kendall')$estimate ## IAS vs MWIS
@@ -674,7 +725,7 @@ kendall_meanrank_IASvsMWIS <- cor.test(meanranks_wide$IAS, meanranks_wide$MWIS,
 
 ```
 
-A comparison of mean ranks of models between scoring metrics (AS at the 90% resource constraint, uniform-weighted AS, and MWIS) found that mean ranks were consistent between AS and IAS, but sometimes differed in MWIS. In Figure 8, mean relative ranks (0 = worst scoring model, 1 = best scoring model) for the 3 scoring metrics are visualized, first averaged across both forecast dates and horizons (A), and then faceted by horizon (B). High- or low-ranking in a score was often maintained across the other scores: for example, the COVIDhub-4_week_ensemble, eligible-models-ensemble, recent-case-counts, and CUBoulder-COVIDLSTM forecasts were found to be among the best-ranking models across all 3 scoring metrics, while COVIDhub-baseline and UVA-ensemble were consistently among the lowest in mean rank. However, some mean ranks were notable exceptions: CU-select, FAIR-NRAR and JHUAPL-Bucky were found to have low mean ranks in AS and IAS but higher ranks in MWIS, due to ranking highly in MWIS at the 1-week (CU-select and FAIR-NRAR) and 3-week (CU-select and JHUAPL-Bucky) horizons.
+A comparison of mean ranks of models between scoring metrics (90% AS, IAS, and MWIS) found that mean ranks were consistent between 90% AS and IAS, but sometimes differed in MWIS. In Figure 6, mean ranks (0 = worst scoring model, 1 = best scoring model) for the 3 scoring metrics are visualized, first averaged across both forecast dates and horizons (A), and then faceted by horizon (B). High- or low-ranking in a score was often maintained across the other scores: for example, the COVIDhub-ensemble, eligible-models-ensemble, recent-case-counts, and CUBoulder-COVIDLSTM forecasts were consistently among the best-ranking models across all 3 scoring metrics, while COVIDhub-baseline and UVA-ensemble were consistently among the lowest in mean rank. However, some mean ranks were notable exceptions: CU-select and JHUAPL-Bucky were found to have lower mean ranks in 90% AS and IAS but higher ranks in MWIS, due to ranking highly in MWIS at the 1-week (CU-select) and 3-week (CU-select and JHUAPL-Bucky) horizons.
 
 ```{r echo=FALSE, warning=FALSE, message=FALSE, include=FALSE, fig.width = 7, fig.align = 'center'}
 
@@ -721,78 +772,6 @@ kendall_3wk_ASvsMWIS <- cor.test(all_scores_paired$`alloscore 3 week`, all_score
                        use = "pairwise.complete.obs", method = 'kendall')$estimate  ## AS vs MWIS
 kendall_3wk_IASvsMWIS <- cor.test(all_scores_paired$`IAS 3 week`, all_scores_paired$`MWIS 3 week`, 
                        use = "pairwise.complete.obs", method = 'kendall')$estimate ## IAS vs MWIS
-
-# Make a table of these
-Comparison <- c("1 week", "3 week")
-`90% AS vs. IAS` <- c(kendall_1wk_ASvsIAS, kendall_3wk_ASvsIAS)
-`90% AS vs. MWIS` <- c(kendall_1wk_ASvsMWIS, kendall_3wk_ASvsMWIS)
-`IAS vs. MWIS` <- c(kendall_1wk_IASvsMWIS, kendall_3wk_IASvsMWIS)
-kendallcomparisons <- tibble(Comparison, `90% AS vs. IAS`, `90% AS vs. MWIS`, `IAS vs. MWIS`)
-
-# knitr::kable(kendallcomparisons, caption = "Kendall's $\\tau$ values for pairwise tests")
-```
-
-```{r echo=FALSE, message=FALSE}
-
-# rank at every K percentage point
-all_as_ranks_by_k <- all_alloscores_data %>% 
-  group_by(model, K, target_end_date, horizon) %>% # absolute value calculation  done above
-  summarize(alloscore = sum(components), yobs = sum(y)) %>%
-  ungroup() %>%
-  group_by(K, target_end_date, horizon) %>%
-  mutate(nmodels = n(),
-         allo_rank = rank(alloscore, ties.method = "min"),
-         allo_rank_std = 1- (allo_rank-1)/(nmodels-1),
-         Constraint = as.factor(K/yobs)) %>% ungroup() %>%
-  group_by(model, Constraint, horizon) %>% 
-  summarize("Mean AS Rank" = mean(allo_rank_std)) %>% ungroup() %>%
-  mutate(Constraint = as.numeric(as.character(Constraint)))
-
-IAS_values <- all_alloscores_data %>%
-  group_by(model, K, horizon, target_end_date) %>%
-  summarize(`Allocation score` = sum(components)) %>%
-  group_by(model, horizon, target_end_date) %>%
-  summarize(IAS = mean(`Allocation score`))  %>%
-  group_by(horizon, target_end_date) %>%
-  mutate(ias_rank = rank(IAS, ties.method = "min"),
-         nmodels = n(),
-         ias_rank_std = 1- (ias_rank-1)/(nmodels-1)) %>% ungroup() %>%
-  group_by(model, horizon) %>%
-  summarize("Mean IAS Rank" = mean(ias_rank_std, na.rm=TRUE)) 
-
-  ggplot(data = all_as_ranks_by_k, aes(x=Constraint, y=`Mean AS Rank`, group = model, color = model)) + scale_color_manual(
-    values = graphcolors) +
-  geom_point() + 
-  geom_line() + 
-  geom_hline(data=IAS_values, aes(yintercept=`Mean IAS Rank`, group = model, color = model)) +
-  geom_vline(aes(xintercept = 0.90))  +
-  geom_vline(aes(xintercept = 1.0))  +
-  theme_bw() + 
-  theme(axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0)) + 
-  facet_wrap(~horizon) +
-  theme(legend.position= "right", legend.box="horizontal", legend.text=element_text(size=8), legend.margin=margin())
-  
-  
-  
-all_as_by_k <- all_alloscores_data %>% 
-  group_by(model, K, target_end_date, horizon) %>% # absolute value calculation  done above
-  summarize(alloscore = sum(components), yobs = sum(y)) %>%
-  ungroup() %>%
-  mutate(Constraint = as.factor(K/yobs)) %>%
-  group_by(model, Constraint, horizon) %>% 
-  summarize("Mean AS" = mean(alloscore)) %>% ungroup() %>%
-  mutate(Constraint = as.numeric(as.character(Constraint)))
-ggplot(data = all_as_by_k, aes(x=Constraint, y=`Mean AS`, group = model, color = model)) + scale_color_manual(
-    values = graphcolors) +
-  geom_point() + 
-  geom_line() + 
-  geom_vline(aes(xintercept = 0.90))  +
-  geom_vline(aes(xintercept = 1.0))  +
-  theme_bw() + 
-  theme(axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0)) + 
-  facet_wrap(~horizon) +
-  theme(legend.position= "right", legend.box="horizontal", legend.text=element_text(size=8), legend.margin=margin())
-
 ```
 
 ## Uniform- vs. Normal-Weighting in IAS Calculation
@@ -807,495 +786,86 @@ kendall_3wk_IASvsweighted <- cor.test(all_scores_paired$`IAS 3 week`, all_scores
                        use = "pairwise.complete.obs", method = 'kendall')$estimate ## IAS vs IAS normal weighted
 ```
 
-Kendall's $\tau$ was used to evaluate agreement between model score rankings using IAS calculated via uniform weighting (mean) versus a normal distribution. Weights were centered on the mean resource constraint for each forecast date (90% of true need at that date) and standard deviation was determined from the 2.5th and 97.5th percentile values of the set of resource constraints used, assumed to be 4 standard deviations apart on a standard normal distribution. IAS values between the two weighting methods were found to be highly concordant in their model rankings, with $\tau$ values of `r sprintf("%.3f", round(kendall_1wk_IASvsweighted,3))` for IAS scores at the 1 week horizon, and ``` r``sprintf("%.3f", round(kendall_3wk_IASvsweighted,3)) ``` for scores at the 3 week horizon.
+Kendall's $\tau$ was used to evaluate agreement between model score rankings using IAS calculated via uniform weighting (mean) versus normal weighting. IAS values between the two weighting methods were found to be highly concordant in their model rankings, with $\tau$ values of `r sprintf("%.3f", round(kendall_1wk_IASvsweighted,3))` for IAS scores at the 1-week horizon, and `r sprintf("%.3f", round(kendall_3wk_IASvsweighted,3))` for scores at the 3-week horizon.
 
 # Discussion
 
-In this analysis, we demonstrated the use the integrated allocation score to score forecasts of county-level incident COVID-19 case data during California's omicron wave. IAS values were found to scale approximately with the epidemic curve, with the highest scores for predictions of the wave's peak weeks, and scores at the 3-week forecast horizon were noticeably higher than those at the 1-week horizon, indicating poorer forecast performance at longer timescales. Comparison of forecast scores to controls found that forecasts frequently failed to outperform epidemiologically-naive resource allocation by population or by recent case data, suggesting areas for future forecast optimization. Finally, high-ranking models in IAS and AS generally were found to rank highly in MWIS and weighting method for IAS (uniform vs normal) was found to have little impact on model rankings.
+In this analysis, we demonstrated the use the integrated allocation score (IAS) to score forecasts of county-level incident COVID-19 cases during California's omicron wave. IAS values were found to scale approximately with the epidemic curve, with the highest scores for predictions of the wave's peak weeks, and scores at the 3-week forecast horizon were noticeably higher than those at the 1-week horizon, indicating poorer IAS performance for predictions at longer timescales. Comparison of forecast scores to benchmarks found that forecasts frequently failed to outperform resource allocation by population or by recent case data. Further, the weighting method used for IAS (uniform vs. normal) was found to have little impact on model rankings. Finally, high-ranking models in 90% AS were shared by IAS, while MWIS model rankings had some notable differences from the rankings by either allocation score.
 
 ## Scores
 
-Absolute AS and IAS scores largely aligned with expectations for the allocation score as introduced by Gerding et al.[@gerding2024]. As seen in the original analysis, AS values were typically highest when the resource constraint was closest to the ground truth, peaking at the 100% constraint. \[[**INCLUDE IN SUPP?**]{.underline}\] Additionally, absolute AS and IAS values scaled with the epidemic curve, as scoring for each forecast date was conducted using constraints proportional to the ground truth, and so misallocation could be expected to scale accordingly. Finally, forecast scores were found to be higher at the 3-week horizon than the 1-week horizon, in alignment with the general trend of better forecast performance at shorter time horizons. \[[**CITE**]{.underline}\]
+IAS and 90% AS scores largely aligned with findings for the allocation score in the original publication by Gerding *et al.*[@gerding2024]. As seen in the original analysis, scores were typically highest when the resource constraint was closest to the ground truth, peaking at the 100% constraint. Additionally, the scores scaled with the epidemic curve, as scoring for each forecast date was conducted using constraints proportional to the ground truth, and so misallocation could be expected to scale accordingly. Finally, forecast scores were found to be higher at the 3-week horizon than the 1-week horizon, in alignment with the general trend of better forecast performance at shorter time horizons.[@lopez2024; @cramer2022a; @mathis2024]
 
-## Rankings
+## Model Rankings
 
-The comparison of forecast IAS values to those of control allocation schemes allowed for the assessment of value-added by forecasts in informing resource allocation decisions. In Figure 10, resource allocation strategies are arranged in increasing order of information synthesis. In the per-capita scheme, resources are distributed proportionally to county census population, agnostic of current epidemiological trends, while in the recent-case-counts scheme, resources are distributed proportionally to the most recently reported case counts at the time of forecast. Forecasts and ensemble forecasts introduce additional complexity, generating allocation decisions through the anticipation of future trends and dynamics. To do so, they utilize past information, known population and environmental parameters, and (in the case of ensemble forecasts) other forecasts. This hierarchy of information allows forecasts to be assessed for whether their additional complexity contributes to better allocation decision-making, when compared to less analytically sophisticated approaches. Both control allocation methods are common approaches to resource allocation in public health practice, and more sophisticated methods should aim to improve allocation accuracy over these. \[[**CITE**]{.underline}\]
+The comparison of forecast IAS values to those of benchmark allocation schemes allowed for the assessment of value-added by forecasts in informing resource allocation decisions, compared to alternative methods commonly used in public health practice. The resource allocation strategies evaluated here can be considered as having a hierarchy of information synthesis. In the per-capita scheme, resources are distributed proportionally to county census population, agnostic of current epidemiological trends, while in the recent-case-counts scheme, resources are distributed proportionally to the most recently reported case counts at the time of forecast. Forecasts and ensemble forecasts synthesize information further, generating allocation decisions through the anticipation of future trends and dynamics. To do so, they utilize past information, known population and environmental parameters, and (in the case of ensemble forecasts) other forecasts. Interpreting results using this hierarchy allows us to assess whether additional information and technical complexity contributes to better allocation decision-making in a forecast, when compared to less analytically sophisticated approaches. Both benchmark allocation methods are common approaches for resource allocation in public health practice; for forecasts to contribute meaningfully to public health decision-making, models should aim to improve allocation accuracy over these.
 
-In this analysis, forecasts frequently failed to outperform either the per-capita or recent-case-counts control when evaluated by IAS. The worst performance, when visualized as IAS relative to the IAS of the per-capita allocation, was found to occur with target dates at the peak of epidemic, when public health decisions can be considered most critical due to high resource burdens and morbidity. During the periods prior to the epidemic and during the decrease, relative IAS results were mixed. From this, we conclude that many of the county-level forecasts would not have improved allocation decisions during this critical time period, compared to the control methods. Notable exceptions were the two COVIDhub ensemble forecasts, COVIDhub-4_week_ensemble and eligible-models-ensemble, and CUBoulder-COVIDLSTM, which frequently scored similarly to or better than the controls, though much of their better performance occurred during the weeks outside of the epidemic's peak.
+```{r echo=FALSE, warning=FALSE, message=FALSE}
 
-![Hierarchy of increasing information complexity in epidemic response resource allocation strategies. Census population-based allocation ignores all epidemiological information and relies entirely on population sizes. Allocation based on recent case counts reflects epidemiological conditions, but may be subject to data backfill and future changes in dynamics across locations. Forecasts attempt to account for backfill and often utilize multiple data streams to make their predictions for each location. Ensemble forecasts compile submissions from multiple forecasting teams in order to produce their predictions. In this analysis, allocations via census population (per-capita) and recent case reports (recent-case-counts) were used as controls against which forecasts and ensemble forecasts were evaluated.](Hierarchy%20of%20Information.png)
+# Forecast Class Assignment
+score_comparison_percap_IAS_modeltype <- score_comparison_percap_IAS %>%
+  mutate('Allocation Method' = case_when(model == 'recent-case-counts' ~ 'Case Counts',
+                                      model == 'CU-select' | 
+                                        model == 'CUBoulder-COVIDLSTM'| 
+                                        model == 'JHUAPL-Bucky'| 
+                                        model == 'UVA-Ensemble' ~ 'Forecast',
+                                        model == 'COVIDhub-baseline' ~ 'Baseline Forecast',
+                                      model == 'COVIDhub-ensemble' | 
+                                        model == 'eligible-models-ensemble' ~
+                                        'Ensemble Forecast' 
+                                      ),
+         'Allocation Method' = factor(`Allocation Method`, levels = c('Case Counts', 
+                                                               'Baseline Forecast',
+                                                               'Forecast',
+                                                               'Ensemble Forecast')),
+         compare_per_cap = factor(compare_per_cap))
 
-The comparison of mean relative rankings of models between evaluation methods found general agreement between methods, but some notable exceptions. AS, IAS by uniform weighting, and IAS by normal-weighting produced equivalent model rankings. When scored by MWIS, another commonly-used forecast evaluation metric, rankings also remained relatively consistent, though some models were found to rank more highly than they had with the allocation scoring methods. Taken together, this broad alignment in rankings indicates a general agreement between the methods and weighting strategies about "better" models, though metrics may be found to disagree occasionally, due to differences in which qualities are valued by their methodologies.
+# Calculate Percentage Outperforming the Per-Capita Allocation
+performance_summary <- score_comparison_percap_IAS_modeltype %>%
+  mutate() %>%
+  group_by(`Allocation Method`, horizon, compare_per_cap) %>%
+  summarise(n = n()) %>% pivot_wider(names_from = compare_per_cap, values_from = n) %>%
+  replace_na(list(Better = 0, Worse = 0)) %>%
+  mutate("percent better" = Better/(Better + Worse),
+         "classification" = cut(`percent better`, breaks = c(0, 0.40, 0.60, 1), 
+                                labels = c("×", "=", "$\\checkmark$"))) %>% 
+  select(`Allocation Method`, horizon, classification) %>% 
+  pivot_wider(names_from = horizon, values_from = classification)
+
+# Print
+reference_data <- tibble("Allocation Method"="Census Data",
+                                        "1"="-",
+                                        "3"="-")
+performance_summary <- dplyr::bind_rows(reference_data, performance_summary)
+
+performance_summary <- rename(performance_summary, "1 Week Horizon" = `1`)
+performance_summary <- rename(performance_summary, "3 Week Horizon" = `3`)
+
+knitr::kable(performance_summary, 
+             caption = "Summary, by allocation method and time horizon, of IAS performance relative to census population-based resource allocation (per-capita). Methods were considered to have improved upon the population-based allocation (denoted as $\\checkmark$) if they outperformed the per-capita method in IAS more than 60% of the time. Methods that outperformed per-capita 40-60% of the time were considered to have equivalent performance (denoted as =) and methods that outperformed per-capita less than 40% of the time were considered to have worse performance (denoted as ×). At the 1 week horizon, case count- and ensemble forecast-based allocations were found to have improved upon the population-based allocation, while the independent forecast submissions and baseline forecast showed equivalent or worse performance. At the 3 week horizon, however, no method outperformed the per-capita allocation scheme in IAS.")
+
+```
+
+In this analysis, forecasts frequently failed to outperform either the per-capita or recent-case-counts benchmark when evaluated by IAS, and from this, we can conclude that many of the county-level forecasts would not have improved allocation decisions during this critical time period, compared to the benchmark methods. Table 1 summarizes IAS performance relative to the per-capita allocation scheme by horizon. At the 1 week horizon, allocations based on recent case counts and ensemble forecasts outperformed the per-capita resource allocation more than 60% of the time, while other methods showed equivalent or worse performance and no allocation method consistently outperformed the per-capita allocation at the 3 week horizon. Further, the worst performance, when visualized as IAS relative to the IAS of the per-capita allocation (Figure 4), occurred at weeks around the peak of epidemic, a period when public health decisions can be considered most critical due to high resource burdens and morbidity. During the periods prior to the epidemic and during the decline, relative IAS results for the 3-week horizon were mixed. Notable exceptions occurred at the 1-week horizon, where the two COVIDhub ensemble forecasts, COVIDhub-ensemble and eligible-models-ensemble, and CUBoulder-COVIDLSTM, frequently scored similarly to or better than the per-capita benchmark. The scores and rankings of these forecasts, however, did not present a notable improvement over the recent-case-counts benchmark.
+
+The comparison of mean relative rankings of models between evaluation methods found general agreement between alloscore-based evaluation methods, while notable differences in rankings with MWIS highlighted the potential contribution of IAS to the evaluation of forecast performance. IAS by uniform weighting, IAS by normal-weighting, and 90% AS produced equivalent model rankings, indicating a agreement between the allocation scoring methods and weighting strategies about the "best" models. However, when scored by MWIS, a commonly-used forecast evaluation metric, some models ranked far higher than they had with the allocation scoring methods. This disagreement does not indicate a flaw in measurement by either MWIS or the allocation scoring methods, but rather demonstrates how the evaluation of what constitutes a "better" forecast can differ between metrics that assess different aspects of forecast performance. For this reason, these results highlight how the use of multiple scoring metrics, with different methodologies, means of measurement, and "values," can provide information about how well a forecast is able to meet different user needs, such as sharpness and calibration (MWIS) or accurate resource allocation (AS and IAS). Holistic evaluations of forecast performance, in which results from multiple scoring metrics are compared to understand the tasks at which a forecast excels, may prove to be highly desirable in practice.
 
 ## Limitations
 
-This analysis contains several limitations. First and foremost, scoring by the integrated allocation score, while it attempts to ground forecasts in a decision-making context, still describes only abstract resources and distribution scenarios. Constraints used in this analysis were not intended to pertain to any specific apportionable resource, such as medicine or staffing, but rather were abstract units determined post-hoc from ground truth case counts and presented on the same unit scale. Furthermore, the translation of abstract resource units into real resources runs the risk of introducing feedback loops into the scoring method thought experiment. For example, a forecast-informed distribution of PPE could impact disease transmission in the subsequent weeks and quickly render earlier forecasts invalid. Because of this, care should be taken when applying the allocation scoring rule to ensure that any allocations made would not impact the eventual observed transmission. This could be reasonably assumed in some settings (e.g., ventilator allocation on 1-2 week ahead forecasts of incidence) but less reasonably assumed in others (e.g., short-term vaccination campaigns on later transmission). Further research would be necessary in order to bridge the gap between theoretical IAS and units of real world resources. However, qualitative assessments via an allocation score-like framework, such as the use of visualizations like Figure 1 (see [Introduction]), may be useful in order to identify "weak points": locations to which forecasts and policies alike frequently under/overallocate. Such an analysis may be of interest to public health users, as the quality and granularity of forecasts of small-population subgroups (such as counties) has been identified as an area of concern and a potential barrier to forecast adoption.[@rao2025]
+This analysis contains several limitations and considerations. First and foremost, scoring by the integrated allocation score, while it attempts to ground forecasts in a decision-making context, still describes only abstract resources and distribution scenarios. Constraints used in this analysis are abstract units determined post-hoc from ground truth case counts and presented on the same unit scale as real-world resources, and so they may not directly translate to a specific apportionable resource, such as medicine or staffing. Further, the interpretation of the abstract resource units as concrete resources, such as a specific medicine, vaccine, or staffing type, runs the risk of introducing feedback loops into the scoring method thought experiment. For example, a forecast-informed distribution of PPE could impact disease transmission in the subsequent weeks and quickly render forecasts invalid at further horizons. Because of this, specifity is needed when attempting to interpret the allocation scoring rule as a specific resource to ensure that any hypothetical allocations would not impact the eventual observed transmission in the scoring thought experiment. This could be reasonably assumed in some settings (e.g., ventilator allocation would not be expected to impact 1-2 week ahead forecasts of incidence) but less reasonably assumed in others (e.g., short-term vaccination campaigns are expected to impact later transmission). Further research would be necessary in order to bridge the gap between theoretical IAS and units of real world resources.
 
-[**\[FIX PARAGRAPH\]**]{.underline} In addition, the distribution schemes scored in this analysis were assumed to come from perfect compliance to forecast predictions and their associated CDFs, which overlooks the complexity of real-world allocation schemes and the nuance with which forecasts are typically interpreted by officials. In practice, public health officials more frequently synthesize multiple information sources and models in order to make resource distribution decisions.\[[**CITE**]{.underline}\] Furthermore, these decisions may be swayed by political and institutional priorities, emotional reactions, news cycles, or personal bias.\[[**CITE**]{.underline}\] For this reason, as well as the previously-noted use of abstract resource units in the analysis, we hazard against use of the allocation score to interpret these forecast-based allocations as feasible policies. ***{I mostly agree with this paragraph and the acknowlegment that forecasts will not be the only input to decisions is value, but I also think that we need to emphasize that the allocation score is internally consistent. IF IT WERE the only decision input, then it would suggest a specific allocation strategy and that strategy can be scored. Other strategies could be scored as well, and while it is unrealistic to think that such a strategy could be put into place in real-time decision-making, it is kind of the "right" approach to take.}***
+In spite of this abstract interpretation, qualitative assessments via an allocation score-like framework may be useful in order to identify "weak points" of forecasts, such as locations or demographics to which the model under-/overallocates resources. Such analyses may be of particular interest to public health users, as the quality and granularity of forecasts of small-population subgroups (such as counties) has been identified as an area of concern and a potential barrier to forecast adoption, and this framework can assist in decision-making regarding the performance of a forecast in distributing resources to smaller jurisdictions.[@rao2025] Visualizations like Figure 1 (see [Introduction]) or Figure S3 (see Supplemental Materials) may serve as helpful templates for such an assessment, and may also serve as a means to by which multiple forecast-informed resource allocations may be compared both to each other and to implemented policies.
 
-Finally, the exclusion of Los Angeles County due to differences in supply lines prevents generalization of the results to forecasting for the state as a whole. Results must be evaluated as pertaining to forecasts made for the entire state minus Los Angeles. \[[**OPTIONAL: SUPPLEMENTAL MATERIAL WITH SAME ANALYSIS WITH LA COUNTY? COULD RUN BUT NEED TO NOTE VERY BLUNTLY THAT IT SHOULD BE TREATED WITH CAUTION**]{.underline}\]
+As a second limitation, the allocation scoring algorithm presents just one possible method of translating forecast predictions into resource allocations and assessing the costs of under-/overallocation, which may impact how well a forecast performs via AS and IAS. The allocation score algorithm selects a probability level at which the summed forecast predictions across all locations will near the resource constraint, and as a result, the algorithm may sometimes select an extreme probability level in the interpolated tail of the cumulative distribution function of the prediction (for an example of this, see Figure 1A). One alternative method may be to instead allocate scores proportionally to a point estimate, without incorporating prediction intervals. In this experiment, the recent-case-counts forecast can be seen as such an approach, with allocations conducted proportional to the 0.500 quantile estimate of the COVIDhub-baseline model. The differences in performance seen between the recent-case-counts scheme and the COVIDhub-baseline forecast in this analysis suggest that the method by which the probabilistic forecast is translated to a resource allocation can greatly impact AS and IAS.
 
-## Application
+Third, this analysis scores forecasts in a particular context and set of forecasting tasks, and so the rankings of each forecast in this experiment alone cannot be generalized to judge the model as "better" or "worse" in IAS overall. Furthermore, recent literature suggests COVID-19 incident cases to be among the more difficult targets to forecast, compared to targets like hospitalizations or deaths, particularly at smaller geographic scales such as counties, and so model rankings in this context may not be generalizable to a forecast's performance in other contexts.[@lopez2024; @bay2026] While some findings in this analysis, such as the strong performance of the ensemble forecasts relative to other forecasts, echo those seen across the forecast evaluation literature, other findings run counter to past evaluation results. [@mathis2024; @cramer2022a; @colón-gonzález2021; @gerding2024] For example, the CU-select model, here among the worst-ranking forecasts in both 90% AS and IAS, was a top-ranking model in both scores in the initial allocation scoring analysis by Gerding *et al*. [@gerding2024] This change in rankings can be interpreted as a result of differences between the allocation challenges on which the forecast was scored. First, this analysis used a set of counties in California, as opposed to the U.S. states used in Gerding. Additionally, this analysis scored forecasts of incident COVID-19 cases, rather than hospitalizations*.* Recent literature suggests that COVID-19 incident cases are among the more difficult targets to forecast, compared to targets like hospitalizations or deaths, and CU-select may have been particularly ill-adept at predictions for this target.[@lopez2024; @bay2026] For these reasons, the disagreement in CU-select score rankings highlights how performance in AS and IAS should interpreted as scenario-specific, rather than inherent to the model. Scores should be presented with explicit details of the target date, forecasting target (cases, hospitalizations, deaths, etc.), and time horizons being analyzed, in addition to the set of locations to which resources are being allocated. Comparisons are most valid when forecasts are scored on the same challenge of resource allocation, as the "best" forecast according to the allocation score may change based on scenario and circumstance.
 
-In spite of these limitations, this analysis highlights the successful application of the IAS to an epidemiological context in which forecasts may be expected to inform allocation-related decisions, as well as possible directions for future work. The frequent failure of the forecasts in this study to outscore a population based-control suggests that it may be a meaningful to add IAS to existing routine forecast evaluation and optimization workflows. [**\[REQUIRES AN EASIER TO RUN IAS, HOWEVER\]**]{.underline} Further, through the use of the COVID-19 Forecast Hub or a similar platform, would be possible to evaluate and compare multiple forecasts via IAS and produce ensemble forecasts that weight based on recent IAS performance, similarly to how the COVIDhub-trained-ensemble weights its constituent forecasts by the inverse of MWIS. The performance of such IAS-optimized models remains a possible avenue for future forecast development.
+Finally, the exclusion of Los Angeles County due to differences in supply lines prevents generalization of the results to forecasting for the state as a whole. Results must be evaluated as pertaining to forecasts made for the entire state minus Los Angeles. (For the results of the analysis with Los Angeles County included in the county forecasts, see Supplemental Materials.)
 
-Because IAS rewards forecasts that correctly capture relative resource needs across locations, this scoring rule may prove meaningful to public health decision-makers evaluating forecasts as information sources for multi-location resource distribution efforts. This method produces a measurement of avoidable, unaddressed resource need in a scenario where the forecast directly determines policy, rewarding models that capture the relative rankings of needs correctly across the locations of interest. The direct translation of this scoring to politically-relevant metrics, such as money or resource waste, as well as the generation of models that optimize for resource allocation effectiveness, remain areas for future research and development.
+## Application and Conclusions
 
-# Conclusions
+In spite of these limitations, this analysis highlights the successful application of the IAS to an epidemiological context in which forecasts may be expected to inform allocation-related decisions, as well as possible directions for future work. The frequent failure of the forecasts in this study to outscore population-based and case-reporting-based allocation benchmarks suggests that it may be a meaningful to add IAS to existing routine forecast evaluation and optimization workflows, in order to evaluate the value-added by forecasts over other decision-making methods. Further, through the use of the COVID-19 Forecast Hub or a similar platform, would be possible to evaluate and compare multiple forecasts via IAS and produce ensemble forecasts that weight based on recent IAS performance, similarly to how the COVIDhub-trained-ensemble weights its constituent forecasts by the inverse of MWIS. The performance of such IAS-optimized models remains a possible avenue for future forecast development.
 
-In this analysis, we demonstrate the use the integrated allocation score to score forecasts of county-level incident COVID-19 case data during California's omicron wave. Relative rankings of models by IAS were found to largely agree with those by MWIS, a frequently-used scoring rule. Additionally, comparison of mean-weighted IAS to scores by normal-weighting determined that weighting method made little difference in relative IAS rankings of models. The evaluation of the scores relative to a control allocation scheme agnostic of epidemiological trends (per-capita) allowed for measurement of the value-added in using the forecasts in resource distribution decisions, compared to solely population-based decision-making. Forecasts frequently failed to beat this control when evaluated by IAS, particularly at the height of the epidemic. From this, we infer that, compared to population-based allocation, the county-level forecasts would not have improved allocation decisions during this critical time period in the public health response. During the upswing of the epidemic and last weeks of the wave, however, these relative scores were mixed, suggesting possible value-added by some models.
-
-```{r include = FALSE, message=FALSE, echo=FALSE, warning=FALSE}
-
-# "13 of the included studies highlighted barriers in data infrastructure [20,22,25,34,46]. In general, the study of decision makers in North-Carolina mentions hesitancies in the use of modelling due to “concerns about the quality of data used in models” [16]. Delayed and inconsistent epidemiological data reporting emerges as the most pervasive challenge across modelling efforts [20,22,25,28,34,37,39,46]. A lack of granularity of data hindered addressing subpopulation-specific questions [16,25,42]. Sherratt et al. show that “biased representations of subpopulations in each data source” cause differences in transmission estimates, highlighting the need for decision-makers to be made aware of source populations of used data [42]." [@rao2025] pg 11
-
-
-bumpchart_1wk <- all_alloscores %>% dplyr::filter(horizon=="1") %>%
-  mutate(Week = as.integer(factor(target_end_date))) %>%
-  ggplot(aes(x = Week, y = allo_rank, color = model)) +
-  geom_bump(size = 1) +
-  geom_point(size = 3) + 
-  ggtitle("Allocation Score Model Rankings: 1 Week Horizon") +
-  scale_color_brewer(palette = "Paired") +
-  theme_bw() + 
-  ylab("Allocation Score Rank") + 
-  scale_y_continuous(breaks = c(1:15), minor_breaks = NULL, transform = "reverse") + 
-  scale_x_continuous(breaks = c(1:15), minor_breaks = NULL) + 
-  guides(color=guide_legend(title="Model"))
-  
-bumpchart_1wk
-```
-
-```{r include = FALSE, echo=FALSE, message=FALSE, warning=FALSE}
-
-bumpchart_3wk <- all_alloscores %>% dplyr::filter(horizon=="3") %>%
-  mutate(Week = as.integer(factor(target_end_date))) %>%
-  ggplot(aes(x = Week, y = allo_rank, color = model)) +
-  geom_bump(size = 1) +
-  geom_point(size = 3) + 
-  ggtitle("Allocation Score Model Rankings: 3 Week Horizon") + scale_color_manual(
-    values = graphcolors) + 
-  theme_bw() + 
-  ylab("Allocation Score Rank") + 
-  scale_y_continuous(breaks = c(1:15), minor_breaks = NULL, transform = "reverse") + 
-  scale_x_continuous(breaks = c(1:15), minor_breaks = NULL) + 
-  guides(color=guide_legend(title="Model"))
-  
-bumpchart_3wk
-```
-
-```{r include = FALSE, message = FALSE, warning = FALSE}
-
-# Test of whether scores were better than per-capita
-per_cap_AS <- all_scores %>% dplyr::filter(model == "per-capita") %>% 
-  select(target_end_date, horizon, alloscore) %>% rename("per-capita alloscore" = alloscore)
-score_comparison_percap <- all_scores %>% dplyr::filter(model != "per-capita") %>% 
-  merge(per_cap_AS, by = c("target_end_date", "horizon")) %>%
-  mutate(compare_per_cap = case_when(alloscore < `per-capita alloscore` ~ "Better",
-                                     alloscore > `per-capita alloscore` ~ "Worse",
-                                     TRUE ~ NA))
-beat_percap_model <- score_comparison_percap %>%
-  group_by(model, compare_per_cap) %>%
-  summarise(n = n()) %>% pivot_wider(names_from = compare_per_cap, values_from = n) %>%
-  replace_na(list(Better = 0, Worse = 0)) %>%
-  mutate("percent better" = Better/(Better + Worse))
-beat_percap_horizon <- score_comparison_percap %>%
-  group_by(horizon, compare_per_cap) %>%
-  summarise(n = n()) %>% pivot_wider(names_from = compare_per_cap, values_from = n) %>%
-  replace_na(list(Better = 0, Worse = 0)) %>%
-  mutate("percent better" = Better/(Better + Worse))
-beat_percap_modelhorizon <- score_comparison_percap %>%
-  group_by(model, horizon, compare_per_cap) %>%
-  summarise(n = n()) %>% pivot_wider(names_from = compare_per_cap, values_from = n) %>%
-  replace_na(list(Better = 0, Worse = 0)) %>%
-  mutate("percent better" = Better/(Better + Worse))
-beat_percap_targethorizon <- score_comparison_percap %>%
-  group_by(target_end_date, horizon, compare_per_cap) %>%
-  summarise(n = n()) %>% pivot_wider(names_from = compare_per_cap, values_from = n) %>%
-  replace_na(list(Better = 0, Worse = 0)) %>%
-  mutate("percent better" = Better/(Better + Worse))
-beat_percap_target <- score_comparison_percap %>%
-  group_by(target_end_date, compare_per_cap) %>%
-  summarise(n = n()) %>% pivot_wider(names_from = compare_per_cap, values_from = n) %>%
-  replace_na(list(Better = 0, Worse = 0)) %>%
-  mutate("percent better" = Better/(Better + Worse))
-```
-
-```{r include = FALSE, echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.align = 'center'}
-
-all_scores %>% dplyr::filter(horizon=="1") %>% ggplot(aes(x=target_end_date, y=alloscore, group = model, color = model)) + scale_color_manual(
-    values = graphcolors) +
-  geom_point() + 
-  geom_line() + 
-  labs(title = "Allocation Scores Over Time - 1 week horizon", 
-       subtitle = "90% Resource Constraints",
-       x = "MMWR Week End Date", y ="Allocation Score") + 
-  theme_bw() + 
-  scale_x_date(date_breaks = "1 week") + 
-  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1, size = 8)) #+ scale_y_continuous(transform = "reverse")
-
-all_scores %>% dplyr::filter(horizon=="3") %>% ggplot(aes(x=target_end_date, y=alloscore, group = model, color = model)) + scale_color_manual(
-    values = graphcolors) +
-  geom_point() + 
-  geom_line() + 
-  labs(title = "Allocation Scores Over Time - 3 week horizon", 
-       subtitle = "90% Resource Constraints",
-       x = "MMWR Week End Date", y ="Allocation Score") + 
-  theme_bw() + 
-  scale_x_date(date_breaks = "1 week") + 
-  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust=1, size = 8)) #+ scale_y_continuous(transform = "reverse")
-
-```
-
-```{r echo=FALSE, warning=FALSE, message=FALSE, include=FALSE}
-
-# Calculate Scores Relative to per-capita control
-relative_alloscore <- all_scores %>% 
-  merge(per_cap_AS, by = c("target_end_date", "horizon")) %>%
-  select(model, target_end_date, horizon, alloscore, `per-capita alloscore`) %>%
-  mutate("relative alloscore" = alloscore/`per-capita alloscore`)
-relative_alloscore <- relative_alloscore %>%
-  dplyr::mutate(
-    model_display = dplyr::case_when(
-      model == "per-capita" ~ "per-capita",
-      model == "eligible-models-ensemble" ~ "eligible-models-ensemble",
-      model == "COVIDhub-4_week_ensemble" ~ "COVIDhub-4_week_ensemble",
-      model == "COVIDhub-baseline" ~ "COVIDhub-baseline",
-      TRUE ~ "Other" )) %>% 
-  dplyr::mutate(model_display = 
-                  factor(model_display, levels = c("per-capita","COVIDhub-4_week_ensemble",
-                                                   "eligible-models-ensemble", 
-                                                   "COVIDhub-baseline", 
-                                                   "Other"))) %>%
-    dplyr::mutate(horizon_display = dplyr::case_when(
-      horizon == 1 ~ "1 Week Horizon",
-      horizon == 3 ~ "3 Week Horizon",
-      TRUE ~ NA)) %>% 
-        dplyr::mutate(horizon_display = factor(horizon_display, 
-                                             levels = c("1 Week Horizon", "3 Week Horizon")))
-
-```
-
-```{r include = FALSE, echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center'}
-# REVISED VERSION OF RELATIVE PLOTS THAT IS FACET WRAPPED
-# Graph - highlighted models = eligible-models-ensemble, covidhub-baseline
-relative_alloscore_subset <- relative_alloscore %>% 
-  dplyr::filter(model %in% c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline"))
-ggplot(data = relative_alloscore, 
-       mapping = aes(x = target_end_date, y = `relative alloscore`, group = model,
-                     color = `model_display`)) +
-  geom_line(size= 0.75) +
-  scale_color_manual(name="Model", 
-                     values=c("per-capita"="black","COVIDhub-4_week_ensemble" = "#A6CEE3FF", 
-                              "eligible-models-ensemble"="#E31A1CFF",
-                              "COVIDhub-baseline" = "#1F78B4FF", "Other"= "grey"),
-                     labels = c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline", "Other"),
-                     drop = F) +
-  geom_line(data = relative_alloscore_subset,
-            size = 1) +
-  scale_x_date(date_breaks = "1 month", date_labels = "%b %Y") +
-  ylab("AS Relative to Per-Capita") +
-  xlab("Forecast Date") +
-  theme_bw() +
-  theme(
-    axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0),
-    plot.title.position = "plot",
-    legend.position = "bottom", axis.title = element_text(size=10), 
-    legend.text=element_text(size=6)
-  ) + labs(title = "Allocation Score Relative to Per-Capita Allocation") + scale_y_continuous(labels = scales::percent) + facet_wrap(~horizon_display, nrow=1)
-
-```
-
-```{r include = FALSE, message=FALSE, echo=FALSE, warning=FALSE}
-
-relative_alloscore_1 <- relative_alloscore %>% dplyr::filter(horizon==1)
-relative_alloscore_3 <- relative_alloscore %>% dplyr::filter(horizon==3)
-
-# Graph - highlighted models = eligible-models-ensemble, covidhub-baseline
-relative_alloscore_1_subset <- relative_alloscore_1 %>% 
-  dplyr::filter(model %in% c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline"))
-ggplot(data = relative_alloscore_1, 
-       mapping = aes(x = target_end_date, y = `relative alloscore`, group = model,
-                     color = `model_display`)) +
-  geom_line(size= 0.75) +
-  scale_color_manual(name="Model", 
-                     values=c("per-capita"="black","COVIDhub-4_week_ensemble" = "#A6CEE3FF", 
-                              "eligible-models-ensemble"="#E31A1CFF",
-                              "COVIDhub-baseline" = "#1F78B4FF", "Other"= "grey"),
-                     labels = c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline", "Other"),
-                     drop = F) +
-  geom_line(data = relative_alloscore_1_subset,
-            size = 1) +
-  scale_x_date(date_breaks = "1 month", date_labels = "%b %Y") +
-  ylab("AS Relative to Per-Capita") +
-  xlab("Forecast Date") +
-  theme_bw() +
-  theme(
-    axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0),
-    plot.title.position = "plot",
-    legend.position = "bottom", axis.title = element_text(size=10), 
-    legend.text=element_text(size=6)
-  ) + labs(title = "Allocation Score Relative to Per-Capita Allocation", 
-           subtitle = "1 week horizon") + scale_y_continuous(labels = scales::percent)
-
-relative_alloscore_3_subset <- relative_alloscore_3 %>% 
-  dplyr::filter(model %in% c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline"))
-ggplot(data = relative_alloscore_3, 
-       mapping = aes(x = target_end_date, y = `relative alloscore`, group = model,
-                     color = `model_display`)) +
-  geom_line(size= 0.75) +
-  scale_color_manual(name="Model", 
-                     values=c("per-capita"="black", "COVIDhub-4_week_ensemble" = "#A6CEE3FF",
-                              "eligible-models-ensemble"="#E31A1CFF",
-                              "COVIDhub-baseline" = "#1F78B4FF", "Other"= "grey"),
-                     labels = c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline", "Other"),
-                     drop = F) +
-  geom_line(data = relative_alloscore_3_subset,
-            size = 1) +
-  scale_x_date(date_breaks = "1 month", date_labels = "%b %Y") +
-  ylab("AS Relative to Per-Capita") +
-  xlab("Forecast Date") +
-  theme_bw() +
-  theme(
-    axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0),
-    plot.title.position = "plot",
-    legend.position = "bottom", axis.title = element_text(size=10), 
-    legend.text=element_text(size=6)
-  ) + labs(title = "Allocation Score Relative to Per-Capita Allocation", 
-           subtitle = "3 week horizon") + scale_y_continuous(labels = scales::percent)
-```
-
-```{r include = FALSE, message=FALSE, echo=FALSE, warning=FALSE}
-relative_IAS_1 <- relative_IAS %>% dplyr::filter(horizon==1)
-relative_IAS_3 <- relative_IAS %>% dplyr::filter(horizon==3)
-
-# Graph - highlighted models = eligible-models-ensemble, covidhub-baseline
-relative_IAS_1_subset <- relative_IAS_1 %>% 
-  dplyr::filter(model %in% c("per-capita", "eligible-models-ensemble", 
-                             "COVIDhub-4_week_ensemble", "COVIDhub-baseline"))
-ggplot(data = relative_IAS_1, 
-       mapping = aes(x = target_end_date, y = `relative integrated alloscore`, group = model,
-                     color = `model_display`)) +
-  geom_line(size= 0.5) +
-  scale_color_manual(name="Model", 
-                     values=c("per-capita"="black","COVIDhub-4_week_ensemble" = "#A6CEE3FF", 
-                              "eligible-models-ensemble"="#E31A1CFF",
-                              "COVIDhub-baseline" = "#1F78B4FF", "Other"= "grey"),
-                     labels = c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline", "Other"),
-                     drop = F) +
-  geom_line(data = relative_IAS_1_subset,
-            size = 1) +
-  scale_x_date(date_breaks = "1 month", date_labels = "%b %Y") +
-  ylab("IAS Relative to Per-Capita") +
-  xlab("Forecast Date") +
-  theme_bw() +
-  theme(
-    axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0),
-    plot.title.position = "plot",
-    legend.position = "bottom", axis.title = element_text(size=10), 
-    legend.text=element_text(size=6)
-  ) + labs(title = "Integrated Allocation Score Relative to Per-Capita Allocation", 
-           subtitle = "1 week horizon") + scale_y_continuous(labels = scales::percent)
-
-relative_IAS_3_subset <- relative_IAS_3 %>% 
-  dplyr::filter(model %in% c("per-capita", "eligible-models-ensemble", 
-                             "COVIDhub-4_week_ensemble", "COVIDhub-baseline"))
-ggplot(data = relative_IAS_3, 
-       mapping = aes(x = target_end_date, y = `relative integrated alloscore`, group = model,
-                     color = `model_display`)) +
-  geom_line(size= 0.5) +
-  scale_color_manual(name="Model", 
-                     values=c("per-capita"="black","COVIDhub-4_week_ensemble" = "#A6CEE3FF", 
-                              "eligible-models-ensemble"="#E31A1CFF",
-                              "COVIDhub-baseline" = "#1F78B4FF", "Other"= "grey"),
-                     labels = c("per-capita", "COVIDhub-4_week_ensemble", 
-                                "eligible-models-ensemble", "COVIDhub-baseline", "Other"),
-                     drop = F) +
-  geom_line(data = relative_IAS_3_subset,
-            size = 1) +
-  scale_x_date(date_breaks = "1 month", date_labels = "%b %Y") +
-  ylab("IAS Relative to Per-Capita") +
-  xlab("Forecast Date") +
-  theme_bw() +
-  theme(
-    axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0),
-    plot.title.position = "plot",
-    legend.position = "bottom", axis.title = element_text(size=10), 
-    legend.text=element_text(size=6)
-  ) + labs(title = "Integrated Allocation Score Relative to Per-Capita Allocation", 
-           subtitle = "3 week horizon") + scale_y_continuous(labels = scales::percent)
-
-```
-
-```{r include = FALSE, echo=FALSE, warning=FALSE, message = FALSE}
-# For each target date + model, match the 1 and 3 week scores
-all_scores_1wk <- all_scores %>% dplyr::filter(horizon == 1) %>% 
-  select(model, target_end_date, alloscore, IAS, MWIS) %>%
-  rename("IAS 1 week" = IAS,
-         "alloscore 1 week" = alloscore,
-         "MWIS 1 week" = MWIS)
-all_scores_3wk <- all_scores %>% dplyr::filter(horizon == 3) %>% 
-  select(model, target_end_date, alloscore, IAS, MWIS) %>%
-  rename("IAS 3 week" = IAS,
-         "alloscore 3 week" = alloscore,
-         "MWIS 3 week" = MWIS)
-all_scores_paired <- merge(all_scores_1wk, all_scores_3wk, by = c("model", "target_end_date"), all = TRUE)
-
-ggplot(data = all_scores_paired, 
-       aes(x=`alloscore 1 week`, y = `alloscore 3 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Allocation Score (90% of Need) at 1 vs. 3 weeks") + 
-  xlab("1 week") + ylab("3 week") + stat_poly_eq(use_label(c("eq", "R2")))
-ggplot(data = all_scores_paired, 
-       aes(x=`IAS 1 week`, y = `IAS 3 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Integrated Allocation Score at 1 vs. 3 weeks") + 
-  xlab("1 week") + ylab("3 week") + stat_poly_eq(use_label(c("eq", "R2")))
-ggplot(data = all_scores_paired, 
-       aes(x=`MWIS 1 week`, y = `MWIS 3 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: MWIS at 1 vs. 3 weeks") + 
-  xlab("1 week") + ylab("3 week") + stat_poly_eq(use_label(c("eq", "R2")))
-```
-
-```{r include = FALSE, echo=FALSE, warning=FALSE, message=FALSE}
-
-ggplot(data = all_scores_paired, 
-       aes(x=`alloscore 1 week`, y = `IAS 1 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Allocation Score (90% of Need) vs. Integrated Allocation Score",
-       subtitle = "1 week") + 
-  xlab("Allocation Score") + ylab("IAS") + stat_poly_eq(use_label(c("eq", "R2")))
-
-ggplot(data = all_scores_paired, 
-       aes(x=`alloscore 3 week`, y = `IAS 3 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Allocation Score (90% of Need) vs. Integrated Allocation Score",
-       subtitle = "3 week") + 
-  xlab("Allocation Score") + ylab("IAS") + stat_poly_eq(use_label(c("eq", "R2")))
-
-```
-
-```{r include = FALSE, echo=FALSE, warning=FALSE, message=FALSE}
-ggplot(data = all_scores_paired, 
-       aes(x=`alloscore 1 week`, y = `MWIS 1 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Allocation Score (90% of Need) vs. Mean WIS",
-       subtitle = "1 week") + 
-  xlab("Allocation Score") + ylab("MWIS") + stat_poly_eq(use_label(c("eq", "R2")))
-
-ggplot(data = all_scores_paired, 
-       aes(x=`alloscore 3 week`, y = `MWIS 3 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Allocation Score (90% of Need) vs. Mean WIS",
-       subtitle = "3 week") + 
-  xlab("AS") + ylab("MWIS") + stat_poly_eq(use_label(c("eq", "R2")))
-```
-
-```{r include = FALSE, echo=FALSE, warning=FALSE, message=FALSE}
-ggplot(data = all_scores_paired, 
-       aes(x=`IAS 1 week`, y = `MWIS 1 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Integrated Allocation Score vs. Mean WIS",
-       subtitle = "1 week") + 
-  xlab("Allocation Score") + ylab("MWIS") + stat_poly_eq(use_label(c("eq", "R2")))
-
-ggplot(data = all_scores_paired, 
-       aes(x=`IAS 3 week`, y = `MWIS 3 week`)) + 
-  geom_smooth(method = "lm", se = FALSE, color = "grey", size = 0.5) + 
-  geom_point(aes(color = `model`)) + theme_bw() +  
-  labs(title = "Pairwise Comparisons: Integrated Allocation Score vs. Mean WIS",
-       subtitle = "3 week") + 
-  xlab("IAS") + ylab("MWIS") + stat_poly_eq(use_label(c("eq", "R2")))
-
-```
-
-```{r include = FALSE, echo=FALSE, warning=FALSE, message=FALSE, fig.width = 7, fig.align = 'center'}
-
-# Overall
-pearson_all_ASvsIAS <- cor(all_scores$alloscore, all_scores$IAS, use = "pairwise.complete.obs", method = 'pearson') ## AS vs IAS
-pearson_all_ASvsMWIS <- cor(all_scores$alloscore, all_scores$MWIS, use = "pairwise.complete.obs", method = 'pearson')  ## AS vs MWIS
-pearson_all_IASvsMWIS <- cor(all_scores$IAS, all_scores$MWIS, use = "pairwise.complete.obs", method = 'pearson')  ## IAS vs MWIS
-
-# 1 vs 3 week
-pearson_AS_1vs3 <- cor(all_scores_paired$`alloscore 1 week`, all_scores_paired$`alloscore 3 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson') ## AS
-# cor.test(all_scores_paired$`alloscore 1 week`, all_scores_paired$`alloscore 3 week`, 
-#                        use = "pairwise.complete.obs", method = 'pearson') ## AS p value
-pearson_IAS_1vs3 <- cor(all_scores_paired$`IAS 1 week`, all_scores_paired$`IAS 3 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson') ## IAS
-# cor.test(all_scores_paired$`IAS 1 week`, all_scores_paired$`IAS 3 week`, 
-#                        use = "pairwise.complete.obs", method = 'pearson') ## IAS p value
-pearson_MWIS_1vs3 <- cor(all_scores_paired$`MWIS 1 week`, all_scores_paired$`MWIS 3 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson') ## MWIS
-# cor.test(all_scores_paired$`MWIS 1 week`, all_scores_paired$`MWIS 3 week`, 
-#                        use = "pairwise.complete.obs", method = 'pearson') ## MWIS p value
-
-# 1 week
-pearson_1wk_ASvsIAS <- cor(all_scores_paired$`alloscore 1 week`, all_scores_paired$`IAS 1 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson') ## AS vs IAS
-pearson_1wk_ASvsMWIS <- cor(all_scores_paired$`alloscore 1 week`, all_scores_paired$`MWIS 1 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson')  ## AS vs MWIS
-pearson_1wk_IASvsMWIS <- cor(all_scores_paired$`IAS 1 week`, all_scores_paired$`MWIS 1 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson') ## IAS vs MWIS
-
-# 3 week
-pearson_3wk_ASvsIAS <- cor(all_scores_paired$`alloscore 3 week`, all_scores_paired$`IAS 3 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson') ## AS vs IAS
-pearson_3wk_ASvsMWIS <- cor(all_scores_paired$`alloscore 3 week`, all_scores_paired$`MWIS 3 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson')  ## AS vs MWIS
-pearson_3wk_IASvsMWIS <- cor(all_scores_paired$`IAS 3 week`, all_scores_paired$`MWIS 3 week`, 
-                       use = "pairwise.complete.obs", method = 'pearson') ## IAS vs MWIS
-
-# Make a table of these
-Comparison <- c("Both horizons", "1 week", "3 week")
-`90% AS vs IAS` <- c(pearson_all_ASvsIAS, pearson_1wk_ASvsIAS, pearson_3wk_ASvsIAS)
-`90% AS vs MWIS` <- c(pearson_all_ASvsMWIS, pearson_1wk_ASvsMWIS, pearson_3wk_ASvsMWIS)
-`IAS vs MWIS` <- c(pearson_all_IASvsMWIS, pearson_1wk_IASvsMWIS, pearson_3wk_IASvsMWIS)
-pearsoncomparisons <- tibble(Comparison, `90% AS vs IAS`, `90% AS vs MWIS`, `IAS vs MWIS`)
-
-knitr::kable(pearsoncomparisons,
-             caption = "Pearson correlation $\\rho$ values for pairwise tests")
-
-```
+Because IAS rewards forecasts that correctly capture relative resource needs across locations, this scoring rule may prove meaningful to public health decision-makers evaluating forecasts as information sources for multi-location resource distribution efforts. This method produces a measurement of avoidable, unaddressed resource need in a scenario where the forecast directly determines policy, rewarding models that capture the relative rankings of needs correctly across the locations of interest. The direct translation of this scoring to program-relevant metrics, such as money or resource waste, as well as the generation of models that optimize for resource allocation effectiveness, remain areas for future research and development.
 
 # Bibliography
-
-### Fix pipeline:
-
-X Drop FAIR
-
-X CU select - the dropped week... can I put this into the data cleaning pipeline
-
-Hubverse data conversion
-
-Rerun
-
-### Edits:
-
-Epi curve constraint graph + submissions by week graph - both supplement
-
-Graph with map California + big CA epi curve + individual county forecasts
-
-Another map? Over/underalloc colored in counties
-
-Send to Nick comments
-
-Rewrite abstrac + intro
-
-Once good, send to Tomas, Lauren, ALSO Matt, and Rebecca Borchering

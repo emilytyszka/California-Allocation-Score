@@ -1,0 +1,526 @@
+---
+title: "Supplemental Materials"
+subtitle: "Evaluating County-Level COVID-19 Case Forecasts in the California Omicron Wave via the Allocation Score"
+author:
+  - name: Emily E. Tyszka, Tomás M. Leon, Lauren A. White, Nicholas G. Reich
+date: last-modified
+format:
+  pdf:
+    pdf-engine: lualatex
+    toc: false
+    geometry: margin=0.75in
+    fontsize: 11pt
+    header-includes: |
+        \usepackage{pdflscape}
+        \newcommand{\blandscape}{\begin{landscape}}
+        \newcommand{\elandscape}{\end{landscape}}
+---
+
+```{r setup, include=FALSE, message=FALSE}
+
+library(covidHubUtils)
+library(targets)
+library(ggbump)
+library(kableExtra)
+library(ggpubr)
+library(ggtext)
+library(plotly)
+library(viridis)
+library(scoringRules)
+library(ggbump)
+library(paletteer)
+library(ggpmisc)
+library(patchwork)
+library(tidyr)
+library(maps)
+library(tidyverse)
+
+### Score computation
+tar_load("truth_data")
+tar_load("forecast_data1wk")
+tar_load("forecast_data3wk")
+tar_load("alloscores1wk")
+tar_load("alloscores3wk")
+tar_load("percap1")
+tar_load("percap3")
+tar_load("baseline1")
+tar_load("baseline3")
+tar_load("resource_constraint_grid")
+tar_load("score_data1wk")
+tar_load("score_data3wk")
+
+options(digits=4, scipen = 999) 
+```
+
+```{r Data cleaning, message=FALSE, echo=FALSE, warning=FALSE}
+
+# Combine all datasets
+### 1 week scores 
+alloscores1wk <- alloscores1wk %>% mutate(horizon = 1)
+percap1 <- percap1 %>% mutate(horizon = 1)
+baseline1 <- baseline1 %>% mutate(horizon = 1)
+### 3 week scores
+alloscores3wk <- alloscores3wk %>% mutate(horizon = 3) %>%
+  mutate(filterout = paste(model,target_end_date)) %>%     # CU-select only reporting for 56 counties in wk 3 of 12/18!
+  dplyr::filter(filterout != "CU-select 2021-12-18") %>% select(-filterout)
+percap3 <- percap3 %>% mutate(horizon = 3)
+baseline3 <- baseline3 %>% mutate(horizon = 3)
+## Bind
+all_alloscores_data <- rbind(alloscores1wk, alloscores3wk, percap1, percap3, baseline1, baseline3)
+
+# Merge with the ground truth counts to retrieve resource constraints
+### Ground truth counts (= 'value' column of the grid)
+resource_constraints <- resource_constraint_grid %>% select(target_end_date, value) 
+### Merge all scores with ground truth, calculate % resource constraint, calculate avoidable underallocation ("components" of AS)
+all_alloscores_data <- all_alloscores_data %>% merge(resource_constraints, by = "target_end_date") %>% 
+  mutate(Constraint = as.character(K/value)) %>%
+  mutate(filterout = paste(model,target_end_date, horizon)) %>%                       # CU-select - remove again for some reason
+  dplyr::filter(filterout != "CU-select 2021-12-18 3") %>% select(-filterout) %>%
+  mutate(components = case_when(               # This line gets rid of negatives by turning
+    components < 0 ~  0,                       # neg values (undershoots) to absolute value 
+    components >= 0 ~ abs(`components`)))      # and pos values (overshoots) to 0.
+                         
+
+# Calculate 90% AS
+### 90% alloscore = 0.90 constraint
+all_alloscores_data90 <- all_alloscores_data %>% dplyr::filter(Constraint == 0.9)
+### Sum individual components into scores (model + date + horizon); rank scores (date + horizon)
+all_alloscores <- all_alloscores_data90 %>%
+  group_by(model, target_end_date, horizon) %>%              # absolute value calculation already done above
+  summarize(alloscore = sum(components), yobs = sum(y)) %>%
+  group_by(target_end_date, horizon) %>%
+  mutate(nmodels = n(),
+         allo_rank = rank(alloscore, ties.method = "min"),
+         allo_rank_std = 1- (allo_rank-1)/(nmodels-1)) %>%
+  ungroup() %>%
+  #complete(model, target_end_date) %>%
+  mutate(target_end_date = as.Date(target_end_date)) %>% select(-nmodels)
+
+
+# MWIS
+alloscore_models <- unique(all_alloscores$model)
+### Retrieve 1 week scores and rank (date)
+score_data_summaries1 <- score_data1wk %>%
+  dplyr::filter(model %in% alloscore_models) %>%
+  group_by(model, target_end_date) %>%
+  summarize(MWIS = mean(wis)) %>%
+  ungroup() %>%
+  group_by(target_end_date) %>%
+  mutate(nmodels = n(),
+         MWIS_rank = rank(MWIS, ties.method = "min"),
+         MWIS_rank_std = 1- (MWIS_rank-1)/(nmodels-1)) %>%
+  ungroup() %>%
+  complete(model, target_end_date) %>% mutate(horizon = 1)
+### Retrieve 3 week scores and rank (date)
+score_data_summaries3 <- score_data3wk %>%
+  dplyr::filter(model %in% alloscore_models) %>%
+  group_by(model, target_end_date) %>%
+  summarize(MWIS = mean(wis)) %>%
+  ungroup() %>%
+  group_by(target_end_date) %>%
+  mutate(nmodels = n(),
+         MWIS_rank = rank(MWIS, ties.method = "min"),
+         MWIS_rank_std = 1- (MWIS_rank-1)/(nmodels-1)) %>%
+  ungroup() %>%
+  complete(model, target_end_date) %>% mutate(horizon = 3)
+score_data_summaries <- rbind(score_data_summaries1, score_data_summaries3) %>% select(-nmodels)
+
+# IAS and Weighted IAS
+### Weights
+kprobs <- resource_constraint_grid %>% 
+  pivot_longer(!c(target_end_date, value), names_to = "number", values_to = "K") %>% 
+  select(-number)
+kprobs <- kprobs %>% group_by(target_end_date) %>% 
+  mutate(sd1 = quantile(K, 0.975),
+         sd2 = quantile(K, 0.025), 
+         mean_k = quantile(K, 0.500),
+         weight = dnorm(K, mean = mean_k, sd = (sd1-sd2)/4)/sum(dnorm(K, mean = mean_k, sd = (sd1-sd2)/4))) %>% 
+  select(-value, -sd1, -sd2)
+
+#### VISUALIZE WEIGHTS HERE
+# kprobs %>% ggplot(aes(x=K, y=weight, group = target_end_date, color = target_end_date)) +
+#   geom_point() +
+#   geom_line() #+ scale_x_continuous(transform="log10")
+# view(kprobs %>% group_by(target_end_date) %>% summarise(sum(weight)))
+
+### Calculate AS (model + K + horizon + date), IAS uniform (model + horizon + date), IAS weighted (model + horizon + date), rank scores (horizon + date)
+all_ias <- all_alloscores_data %>%
+  group_by(model, K, horizon, target_end_date) %>%         # absolute value calculation already done above
+  summarize(alloscore = sum(components)) %>%
+  left_join(kprobs, by=c("target_end_date", "K")) %>%
+  group_by(model, horizon, target_end_date) %>%
+  summarize(IAS = mean(alloscore),
+            IAS_wt = sum(alloscore*weight, na.rm=TRUE)) %>% ungroup() %>%
+  group_by(horizon, target_end_date) %>%
+  mutate(ias_rank = rank(IAS, ties.method = "min"),
+         ias_wt_rank = rank(IAS_wt, ties.method = "min"),
+         nmodels = n(),
+         ias_rank_std = 1- (ias_rank-1)/(nmodels-1),
+         ias_wt_rank_std = 1- (ias_wt_rank-1)/(nmodels-1)) %>% ungroup() %>% select(-nmodels)
+
+# Combine all scores into big dataset
+all_scores <- left_join(all_alloscores, score_data_summaries,
+                      by=c("model", "target_end_date", "horizon")) 
+all_scores <- left_join(all_scores, all_ias,
+                      by=c("model", "target_end_date", "horizon")) 
+```
+
+# Omicron Wave in California and Resource Constraints
+
+```{r echo=FALSE, warning=FALSE, include = FALSE}
+
+truth_data_ca <- truth_data %>% dplyr::filter(location_name != "California" & location_name != "Los Angeles County") %>%
+dplyr::filter(target_end_date > as.Date("2021-10-15")) %>%
+dplyr::filter(target_end_date < as.Date("2022-06-15")) %>%
+group_by(target_end_date) %>%
+summarise(value = sum(value)) %>%
+mutate(max = value*1.10,
+min = value*0.70,
+mid = value*0.90)
+
+dates_forecasts <- truth_data_ca %>%
+dplyr::filter(target_end_date > as.Date("2021-12-17")) %>%
+dplyr::filter(target_end_date < as.Date("2022-03-15"))
+date_peak <- truth_data_ca %>% dplyr::filter(target_end_date == as.Date("2022-01-15"))
+
+
+resourceconstraintplot <- ggplot(data=truth_data_ca, aes(x=target_end_date, y=value)) +
+geom_line(linewidth = 1.05) +
+labs(x = "MMWR Week End Date", y ="Weekly Incident Cases") +
+scale_x_date(breaks = seq(min(truth_data_ca$target_end_date),max(truth_data_ca$target_end_date),by="week"),
+minor_breaks = NULL) +
+theme_bw() +
+theme(axis.text.x = element_text(angle = 45, hjust=1, size = 8),
+axis.text.y = element_text(size = 8),
+axis.title.x = element_text(size = 10),
+axis.title.y = element_text(size = 10),
+plot.title = element_text(size = 12),
+plot.subtitle = element_text(size = 10)) +
+geom_point(data = dates_forecasts, aes(x=target_end_date, y=mid), colour = "maroon")+
+geom_errorbar(data = dates_forecasts, aes(y=mid, ymin = min, ymax = max), width = 3,
+middle.linewidth = 0.5, colour = "maroon")
+  
+#resourceconstraintplot
+```
+
+![Omicron Wave in California: Allocation Score Resource Constraints. The black line represents the epidemic curve (ground truth need), while the brackets bound 70%-110% of true need, centered on the 90% resource constraint (as a dot). Allocation scores were determined at 41 different resource constraint levels between 70% and 110% and averaged using both uniform- and normal-weighting to calculate integrated allocation scores. The week of January 29th is given as an example of the calculation of each of the resource constraints.](Meyers%20Lab%20Presentation/images/Resource%20Constraint%20Plot.png){#figure1}
+
+# Example AS
+
+## Example Forecast Allocation
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.align = 'center', fig.cap= "Example forecast allocation for 4 selected counties using the COVIDhub-ensemble forecast with a target date of January 1st, 2022 at the 1 week horizon. Observed data (black) are shown overlaid with the not yet observed ground truth (grey). The COVIDhub-ensemble forecast produces county-level predictions at multiple quantiles at the 1 week horizon (blue, multiple shadings). Given a resouce constraint (here the 90% constraint for the date of interest), the allocation scoring algorithm solves for a probability level (shown as block dots) that approximates the total resource constraint when summed in parallel across all counties (other counties were used in the calculation but are not shown). For San Diego and Orange Counties, the allocation from the COVIDhub-4_week_ensemble is seen to result in underallocation for this date and horizon, while Stanislaus and Kern counties are seen to be overallocated. Notably, the algorithm-selected resource allocations are outside of the 95% prediction interval given by the forecast, indicating that the algorithm solved for an extreme probability level" }
+## Grab Example Forecasts
+reqd_locs <- hub_locations |>
+  dplyr::filter(geo_type == "county" & (abbreviation %in% c("CA"))) |>
+  dplyr::pull(fips)
+
+fdat1 <- load_forecasts(
+  models = "COVIDhub-4_week_ensemble",
+  dates = "2021-12-30",
+  source = "zoltar",
+  date_window_size = 6,
+  locations = reqd_locs,
+  types = c("quantile", "point"),
+  verbose = FALSE,
+  targets = paste(1, "wk ahead inc case")
+) |>  align_forecasts()
+
+fdat1$full_location_name <-
+  factor(fdat1$full_location_name, 
+         levels = c("San Diego County, CA", "Orange County, CA", 
+                    "Stanislaus County, CA", "Kern County, CA"))
+fdat1 <- fdat1 %>% 
+  filter(full_location_name != "NA")
+
+truthdat1 <- load_truth(
+  truth_source = "JHU",
+  locations = reqd_locs,
+  target_variable = "inc case") %>% 
+  filter(target_end_date > as.Date("2021-11-29")) %>% 
+  filter(target_end_date < as.Date("2022-02-01")) 
+truthdat1$full_location_name <-
+  factor(truthdat1$full_location_name, 
+         levels = c("San Diego County, CA", "Orange County, CA", 
+                    "Stanislaus County, CA", "Kern County, CA"))
+truthdat1 <- truthdat1 %>% 
+  filter(full_location_name != "NA")
+truthdat2 <- truthdat1 %>% 
+  filter(target_end_date < as.Date("2022-01-01"))
+
+fdat1 <- fdat1 %>% 
+  filter(target_end_date == as.Date("2022-01-01")) %>% 
+  drop_na(quantile)
+fdat1_wide <- fdat1 %>% pivot_wider(names_from = quantile, values_from = value)
+
+fdat_alloc <- all_alloscores_data %>% 
+  filter(full_location_name %in% c(c("San Diego County, CA", "Orange County, CA", 
+                                     "Stanislaus County, CA", "Kern County, CA"))) %>%
+  filter(model == "COVIDhub-4_week_ensemble") %>% filter(horizon == "1") %>% filter(target_end_date == as.Date("2022-01-01")) %>%
+  filter(K > 118340 & K < 118345) %>% select(target_end_date, full_location_name, x, K)
+
+fdat_alloc$full_location_name <-
+  factor(fdat_alloc$full_location_name, 
+         levels = c("San Diego County, CA", "Orange County, CA", 
+                    "Stanislaus County, CA", "Kern County, CA"))
+fdat_alloc <- fdat_alloc %>% 
+  filter(full_location_name != "NA")
+
+
+forecast_plot <- ggplot(data = truthdat1) +
+  geom_line(mapping = aes(x = target_end_date, y = value), color = "grey") + # truth data
+  geom_vline(xintercept=as.Date("2021-12-29"), linetype = "dashed") +
+  geom_line(data = truthdat2, mapping = aes(x = target_end_date, 
+                                            y = value)) + # observed at time of forecast
+  geom_point(data = truthdat2, aes(x = target_end_date, y = value)) +
+  facet_wrap(~full_location_name, scales = "free", nrow=2) + 
+  geom_segment(data = fdat1_wide, mapping = aes(x = as.Date("2021-12-31"),
+                                                xend = as.Date("2022-01-02"), y = `0.5`, yend = `0.5`), linewidth = 0.5) + 
+  geom_rect(data = fdat1_wide, mapping = aes(
+    xmin = as.Date("2021-12-31"),
+    xmax = as.Date("2022-01-02"),
+    ymin = `0.025`,
+    ymax = `0.975`),
+    fill = "steelblue3",
+    alpha = 0.4) +
+  geom_rect(data = fdat1_wide, mapping = aes(
+    xmin = as.Date("2021-12-31"),
+    xmax = as.Date("2022-01-02"),
+    ymin = `0.1`,
+    ymax = `0.9`),
+    fill = "steelblue3",
+    alpha = 0.4) +
+  geom_rect(data = fdat1_wide, mapping = aes(
+    xmin = as.Date("2021-12-31"),
+    xmax = as.Date("2022-01-02"),
+    ymin = `0.25`,
+    ymax = `0.75`),
+    fill = "steelblue3",
+    alpha = 0.4) + 
+  geom_point(data = fdat_alloc, mapping = aes(x = target_end_date, y = `x`)) +
+  labs(x = "MMWR Week End Date", y = "Incident Case Count")
+
+forecast_plot 
+```
+
+## Under and overallocation -- CA map
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.align = 'center', fig.cap= "Overview map of forecast allocation for the COVIDhub-ensemble forecast with a target date of January 1st, 2022 at the 1 week horizon. Counties in which there is unmet resource need (underallocation) are shown in red, while counties with allocations exceeding need (overallocation) are shown in blue. Los Angeles county was excluded from the allocation thought experiment and is shown in grey."}
+
+allocation_county_map <- function(
+    alloscores_data,
+    scores_data,
+    truth_data,
+    targetdateofinterest, 
+    horizonofinterest, 
+    modelofinterest) {
+  
+ordered_levels <- truth_data %>%
+  dplyr::filter(target_end_date == targetdateofinterest, location_name != "California") %>%
+  select(full_location_name, abbreviation, value) %>%
+  arrange(-value)
+
+multiloc_dat <- alloscores_data %>%
+  dplyr::filter(target_end_date == targetdateofinterest,
+         full_location_name != "Los Angeles County, CA") %>%
+  dplyr::filter(model == modelofinterest) %>%
+  dplyr::filter(horizon == horizonofinterest) %>%
+  rename(allocation = x, `observed resource need` = y) %>%
+  mutate(`unmet resource need` = ifelse(allocation < `observed resource need`,
+                                        `observed resource need` - allocation,
+                                        0),
+         `need met by allocated resources` = ifelse(allocation < `observed resource need`,
+                                                    allocation,
+                                                    `observed resource need`),
+         `allocation exceeding need` = ifelse(allocation < `observed resource need`,
+                                        0,
+                                        allocation - `observed resource need`)) %>%
+  select(model, target_end_date, full_location_name,
+         `unmet resource need`, `need met by allocated resources`, `allocation exceeding need`) %>%
+  pivot_longer(cols = c("unmet resource need", "need met by allocated resources", "allocation exceeding need")) %>%
+  mutate(county = factor(full_location_name, levels=ordered_levels$full_location_name),
+         name = factor(name, levels = c("unmet resource need",
+                                        "allocation exceeding need",
+                                        "need met by allocated resources"))) %>%
+  arrange(name) %>% filter(value != 0) %>% filter(name != "need met by allocated resources")
+
+ca_counties <- map_data("county") %>% filter(region== "california") %>% 
+  mutate(subregion = str_to_title(subregion),
+         county = paste0(subregion, " County, CA")) %>% left_join(multiloc_dat, by = "county")
+ca_counties$name <- factor(ca_counties$name, exclude = NULL, 
+               levels = c("unmet resource need",
+                          "allocation exceeding need", 
+                          NA), 
+               labels = c("unmet resource need",
+                          "allocation exceeding need", 
+                          "Los Angeles County"))
+
+alloc_map <- ggplot(data = ca_counties, mapping = aes(x = long, y = lat, group = group, fill = name)) + 
+  geom_polygon(color="black") + 
+  coord_map(projection = "albers", lat0=39, lat1=45) +
+  scale_fill_manual(name=NULL, values = c("#fb6a4a", "#9ecae1", "grey50")) +
+  theme(legend.position="bottom",
+        legend.text = element_text(size=8), legend.key.size = unit(0.45, "cm"), 
+        legend.background = element_rect(fill = "transparent"),
+        axis.line=element_blank(),
+        axis.text=element_blank(),
+        axis.ticks=element_blank(),
+        axis.title=element_blank(),
+        panel.background=element_blank(),
+        panel.border=element_blank(),
+        panel.grid=element_blank())
+                                                                                            
+return(alloc_map)
+
+}
+
+allocation_county_map(alloscores_data=all_alloscores_data90, scores_data = all_scores,
+                       truth_data = truth_data, targetdateofinterest = "2022-01-01",
+                       horizonofinterest = "1", modelofinterest = "COVIDhub-4_week_ensemble")
+
+```
+
+# Model Availability
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, fig.width = 7, fig.align = 'center', fig.cap="Complete forecast submissions by model and date. Forecast submissions were considered complete if they provided predictions for all 57 counties of interest. Hub validation procedures required that forecasts in quantile format provide predictions across 7 quantiles in order to be accepted. Forecasts shown in light blue were retreived from the COVID-19 Forecast Hub, while those shown in dark blue were calculated."}
+
+reported <- rbind(forecast_data1wk, forecast_data3wk) %>% 
+  dplyr::filter(location_name != "Los Angeles County")
+
+pointestimatecompleteness <- as.data.frame(table(reported$model, reported$target_end_date,
+                                                 reported$horizon, reported$quantile))
+pointestimatecompleteness <- rename(as_tibble(pointestimatecompleteness), Model = Var1, Date = Var2, Horizon = Var3, Quantile = Var4)
+pointestimatecompleteness$Freq <- as.numeric(pointestimatecompleteness$Freq)
+pointestimatecompleteness <- pointestimatecompleteness %>% dplyr::mutate(FreqDiscrete = case_when(
+  Freq< 57 ~ "No Prediction",
+  Freq>=57  ~ "Prediction",
+  TRUE ~ NA)) %>% dplyr::mutate(Horizon = case_when(
+  Horizon == 1 ~ "1-Week Horizon",
+  Horizon == 3 ~ "3-Week Horizon",
+  TRUE ~ NA)) %>% 
+  mutate(FreqDiscrete2 = case_when(
+    FreqDiscrete == "No Prediction" ~ "No Prediction",
+    FreqDiscrete == "Prediction" & !(Model %in% c("eligible-models-ensemble", "per-capita", "recent-case-counts")) ~ "Prediction",
+    FreqDiscrete == "Prediction" & (Model %in% c("eligible-models-ensemble", "per-capita", "recent-case-counts")) ~ "Prediction2"
+  ))
+pointestimatecompleteness$Date <- as.factor(pointestimatecompleteness$Date)
+
+# Make fillers for the per-capita and recent-case-counts allocations
+other_models <- data.frame(Model = c("per-capita", "recent-case-counts"), Freq = c("57", "57"))
+dates_quantiles <- pointestimatecompleteness %>% 
+  dplyr::filter(Model == "COVIDhub-baseline") %>% select(-Model, -Freq) 
+other_models <- merge(other_models, dates_quantiles)  %>% 
+  mutate(FreqDiscrete2 = case_when(
+    FreqDiscrete == "No Prediction" ~ "No Prediction",
+    FreqDiscrete == "Prediction" & !(Model %in% c("eligible-models-ensemble", "per-capita", "recent-case-counts")) ~ "Prediction",
+    FreqDiscrete == "Prediction" & (Model %in% c("eligible-models-ensemble", "per-capita", "recent-case-counts")) ~ "Prediction2"
+  ))
+
+plotcompleteness <- function(data, quantile, other_models) { 
+data %>%
+    rbind(other_models)  %>%    
+  ggplot(aes(y=Model, x=Date, fill=FreqDiscrete2), color= "#8DBAD8") +
+  geom_tile(color= "#8DBAD8") + 
+  scale_color_manual(
+    name = "Forecast Submission",
+    values = c("Prediction" = "#1F78B4FF", 
+               "Prediction2" = "#144363", 
+               "No Prediction" = "white" 
+               ), 
+    labels = c("Prediction", "Prediction2", "No Prediction"),
+    aesthetics = "fill")  +
+  theme(axis.text.x=element_text(angle=60, hjust=1), legend.position = "none") +
+    labs(x = "MMWR Week End Date") + facet_wrap(~Horizon) +
+    scale_y_discrete(limits=rev)
+}
+
+completeness <- plotcompleteness(pointestimatecompleteness, quantile = 0.75, other_models)
+completeness
+```
+
+# Relative Forecast Performance
+
+## Tables
+
+\[I have all of these made and can add as needed:\]
+
+- Percent outperform per-capita by model
+
+- Percent outperform per-capita by date
+
+- Percent outperform per-capita by date+horizon
+
+- Percent outperform per-capita by model+horizon
+
+## Scores Relative to Recent-Case-Counts
+
+\[Remake figure 4 relative to recent-case-counts?\]
+
+```{r echo=FALSE, message=FALSE, include = FALSE}
+
+graphcolors <-  c("#1F77B4FF", "#FF7F0EFF",  "#BCBD22FF", "#D62728FF", "#9467BDFF", "#8C564BFF", "#E377C2FF" ,"#2CA02CFF", "#17BECFFF")
+
+# rank at every K percentage point
+all_as_ranks_by_k <- all_alloscores_data %>% 
+  group_by(model, K, target_end_date, horizon) %>% # absolute value calculation  done above
+  summarize(alloscore = sum(components), yobs = sum(y)) %>%
+  ungroup() %>%
+  group_by(K, target_end_date, horizon) %>%
+  mutate(nmodels = n(),
+         allo_rank = rank(alloscore, ties.method = "min"),
+         allo_rank_std = 1- (allo_rank-1)/(nmodels-1),
+         Constraint = as.factor(K/yobs)) %>% ungroup() %>%
+  group_by(model, Constraint, horizon) %>% 
+  summarize("Mean AS Rank" = mean(allo_rank_std)) %>% ungroup() %>%
+  mutate(Constraint = as.numeric(as.character(Constraint)))
+
+IAS_values <- all_alloscores_data %>%
+  group_by(model, K, horizon, target_end_date) %>%
+  summarize(`Allocation score` = sum(components)) %>%
+  group_by(model, horizon, target_end_date) %>%
+  summarize(IAS = mean(`Allocation score`))  %>%
+  group_by(horizon, target_end_date) %>%
+  mutate(ias_rank = rank(IAS, ties.method = "min"),
+         nmodels = n(),
+         ias_rank_std = 1- (ias_rank-1)/(nmodels-1)) %>% ungroup() %>%
+  group_by(model, horizon) %>%
+  summarize("Mean IAS Rank" = mean(ias_rank_std, na.rm=TRUE)) 
+
+  ggplot(data = all_as_ranks_by_k, aes(x=Constraint, y=`Mean AS Rank`, group = model, color = model)) + scale_color_manual(
+    values = graphcolors) +
+  geom_point() + 
+  geom_line() + 
+  geom_hline(data=IAS_values, aes(yintercept=`Mean IAS Rank`, group = model, color = model)) +
+  geom_vline(aes(xintercept = 0.90))  +
+  geom_vline(aes(xintercept = 1.0))  +
+  theme_bw() + 
+  theme(axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0)) + 
+  facet_wrap(~horizon) +
+  theme(legend.position= "right", legend.box="horizontal", legend.text=element_text(size=8), legend.margin=margin())
+  
+  
+  
+all_as_by_k <- all_alloscores_data %>% 
+  group_by(model, K, target_end_date, horizon) %>% # absolute value calculation  done above
+  summarize(alloscore = sum(components), yobs = sum(y)) %>%
+  ungroup() %>%
+  mutate(Constraint = as.factor(K/yobs)) %>%
+  group_by(model, Constraint, horizon) %>% 
+  summarize("Mean AS" = mean(alloscore)) %>% ungroup() %>%
+  mutate(Constraint = as.numeric(as.character(Constraint)))
+ggplot(data = all_as_by_k, aes(x=Constraint, y=`Mean AS`, group = model, color = model)) + scale_color_manual(
+    values = graphcolors) +
+  geom_point() + 
+  geom_line() + 
+  geom_vline(aes(xintercept = 0.90))  +
+  geom_vline(aes(xintercept = 1.0))  +
+  theme_bw() + 
+  theme(axis.text.x = element_text(angle = 45, vjust = 1.0, hjust = 1.0)) + 
+  facet_wrap(~horizon) +
+  theme(legend.position= "right", legend.box="horizontal", legend.text=element_text(size=8), legend.margin=margin())
+
+```
+
+# Results of Analysis with LA County
+
+\[to be run and added later\]
